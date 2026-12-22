@@ -37,22 +37,43 @@ good JDBC driver (files in cloud storage, REST APIs, MongoDB) through Helix's ow
 1. Get the connector plugin's package, for example `connectors-postgresql-1.1.0.hpk`.
 2. Open **Administration > Plugins**, choose **Install or upgrade…** and pick the package. The page shows what will
    change, who signed the package and what it requires. Confirm.
-3. **Restart the server.** Connectors load at start-up, right after the Plugin Manager has applied waiting changes and
-   before the rest of the server starts. Until the restart the Plugins page says "Restart needed".
+3. A new plugin that only brings connectors is usable at once; see [Without a restart](#without-a-restart). Any other
+   plugin needs a **restart of the server**: connectors load at start-up, right after the Plugin Manager has applied
+   waiting changes and before the rest of the server starts. Until the restart the Plugins page says "Restart needed".
 
 You can also install with the command line (`helix-plugins --server <pentaho-solutions/system> install <file.hpk>`)
 or list the plugin in `plugins.yaml`; see the
 [Plugin Manager administrator guide](https://github.com/rmansoor/helix-plugin-core/blob/main/docs/admin-guide.md).
 
-After the restart, the connector's types appear in **Data Sources > New database connection**, in the group
+Once the connector is loaded, its types appear in **Data Sources > New database connection**, in the group
 **Connector plugins**.
 
 The Plugin Manager refuses a package whose connector id is already carried by another installed plugin.
 
 ### Without a restart
 
-In Helix 1.1 every connector change applies at the next start. Adding a new connector without a restart is planned
-(CWBA-633); upgrading or removing one will keep needing a restart. This section will say how once it ships.
+A **new** connector plugin installed from **Administration > Plugins** (or the Plugin Manager's REST API) is put in
+place and loaded as soon as you confirm, with no restart (CWBA-633). Its connection types are offered at once, and the
+Plugins page shows it as Running. Nothing else on the server changes: connectors already loaded and the connections
+using them are not touched.
+
+This applies only when all of these hold; otherwise the install waits for the next start as usual, and the page says
+"Restart needed":
+
+- it is a first install, not an upgrade, a roll back or a removal;
+- the plugin brings only connectors: no pages, menus, REST services, PDI steps, permissions, settings or data
+  folders, and its `plugin.xml` is a bare `<plugin name="..."/>`;
+- none of its connector ids is already on the server;
+- no other change is half applied (after a crash, the next start finishes it first);
+- `live-connectors=false` is not set in `pentaho-solutions/system/.plugin-manager/plugin-manager.properties`. Set it
+  if you want every install to wait for a planned restart.
+
+Installs from the command line or `plugins.yaml` always apply at the next start, because the server may not be
+running. A connector whose driver you supply is added at once too, but stays "Waiting for its driver" until the
+driver is complete and the server restarts.
+
+Upgrading, rolling back, turning off and removing a connector keep needing a restart, because connection pools may be
+using the loaded driver.
 
 ## Make a connection
 

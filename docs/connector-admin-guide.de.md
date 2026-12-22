@@ -41,24 +41,45 @@ Konnektor-Schnittstelle von Helix.
 1. Besorgen Sie das Paket des Konnektor-Plug-ins, zum Beispiel `connectors-postgresql-1.1.0.hpk`.
 2. Öffnen Sie **Verwaltung > Plugins**, wählen Sie **Installieren oder aktualisieren…** und dann das Paket. Die Seite
    zeigt, was sich ändert, wer das Paket signiert hat und was es voraussetzt. Bestätigen Sie.
-3. **Starten Sie den Server neu.** Konnektoren werden beim Start geladen, direkt nachdem der Plugin-Manager wartende
-   Änderungen angewendet hat und bevor der Rest des Servers startet. Bis zum Neustart zeigt die Seite „Neustart nötig“.
+3. Ein neues Plug-in, das nur Konnektoren mitbringt, ist sofort nutzbar; siehe [Ohne Neustart](#ohne-neustart). Jedes
+   andere Plug-in braucht einen **Neustart des Servers**: Konnektoren werden beim Start geladen, direkt nachdem der
+   Plugin-Manager wartende Änderungen angewendet hat und bevor der Rest des Servers startet. Bis zum Neustart zeigt die
+   Seite „Neustart nötig“.
 
 Sie können auch über die Kommandozeile installieren
 (`helix-plugins --server <pentaho-solutions/system> install <datei.hpk>`) oder das Plug-in in `plugins.yaml`
 eintragen; siehe das
 [Plugin-Manager-Handbuch](https://github.com/rmansoor/helix-plugin-core/blob/main/docs/admin-guide.md).
 
-Nach dem Neustart erscheinen die Verbindungstypen des Konnektors unter
+Sobald der Konnektor geladen ist, erscheinen die Verbindungstypen des Konnektors unter
 **Datenquellen > Neue Datenbankverbindung** in der Gruppe **Konnektor-Plug-ins**.
 
 Der Plugin-Manager lehnt ein Paket ab, dessen Konnektor-ID schon ein anderes installiertes Plug-in mitbringt.
 
 ### Ohne Neustart
 
-In Helix 1.1 gilt jede Änderung an Konnektoren ab dem nächsten Start. Einen neuen Konnektor ohne Neustart
-hinzuzufügen ist geplant (CWBA-633); Aktualisieren und Entfernen werden weiter einen Neustart brauchen. Dieser
-Abschnitt beschreibt das, sobald es verfügbar ist.
+Ein **neues** Konnektor-Plug-in, das Sie unter **Verwaltung > Plugins** (oder über die REST-Schnittstelle des
+Plugin-Managers) installieren, wird gleich nach Ihrer Bestätigung eingerichtet und geladen, ohne Neustart (CWBA-633).
+Seine Verbindungstypen stehen sofort zur Auswahl, und die Seite Plugins zeigt es als laufend (Running). Sonst ändert
+sich nichts auf dem Server: bereits geladene Konnektoren und die Verbindungen, die sie nutzen, bleiben unberührt.
+
+Das gilt nur, wenn alle folgenden Punkte zutreffen; sonst wartet die Installation wie gewohnt auf den nächsten Start,
+und die Seite zeigt „Neustart nötig“:
+
+- Es ist eine Erstinstallation, keine Aktualisierung, kein Zurücksetzen und kein Entfernen.
+- Das Plug-in bringt nur Konnektoren mit: keine Seiten, Menüs, REST-Dienste, PDI-Schritte, Berechtigungen,
+  Einstellungen oder Datenordner, und seine `plugin.xml` ist ein bloßes `<plugin name="..."/>`.
+- Keine seiner Konnektor-IDs ist schon auf dem Server.
+- Keine andere Änderung ist nur halb angewendet (nach einem Absturz schließt der nächste Start sie zuerst ab).
+- In `pentaho-solutions/system/.plugin-manager/plugin-manager.properties` steht nicht `live-connectors=false`. Setzen
+  Sie das, wenn jede Installation auf einen geplanten Neustart warten soll.
+
+Installationen über die Kommandozeile oder `plugins.yaml` gelten immer ab dem nächsten Start, weil der Server dann
+vielleicht nicht läuft. Ein Konnektor, dessen Treiber Sie selbst bereitstellen, wird ebenfalls sofort hinzugefügt,
+bleibt aber „Wartet auf seinen Treiber“, bis der Treiber vollständig ist und der Server neu startet.
+
+Aktualisieren, Zurücksetzen, Ausschalten und Entfernen eines Konnektors brauchen weiter einen Neustart, weil
+Verbindungspools den geladenen Treiber nutzen können.
 
 ## Eine Verbindung anlegen
 
