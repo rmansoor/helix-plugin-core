@@ -123,6 +123,79 @@ class PluginPackageTest {
   }
 
   @Test
+  void readsTheConnectorsAPackageCarries() throws Exception {
+    Path f = TestPackages.connectors( "connector-demo", "0.1.0", "alpha", "beta" ).write( dir, "connector-demo-0.1.0.hpk" );
+    try ( PluginPackage p = PluginPackage.open( f ) ) {
+      assertEquals( List.of( "alpha", "beta" ), p.connectors().stream().map( c -> c.id() ).toList() );
+      assertEquals( "jdbc:beta:", p.connectors().get( 1 ).jdbc().urlPrefixes().get( 0 ) );
+    }
+    Path plain = TestPackages.server( "demo", "1.2.0" ).write( dir, "demo-1.2.0.hpk" );
+    try ( PluginPackage p = PluginPackage.open( plain ) ) {
+      assertTrue( p.connectors().isEmpty() );
+    }
+  }
+
+  @Test
+  void refusesConnectorsThatDoNotMatchTheManifest() throws Exception {
+    String name = "connector-demo-0.1.0.hpk";
+    TestPackages undeclared = TestPackages.connectors( "connector-demo", "0.1.0", "alpha" )
+      .text( "server/connectors/gamma/connector.json", TestPackages.descriptor( "gamma" ) )
+      .text( "server/connectors/gamma/lib/g.jar", "jar" );
+    assertEquals( Reason.BAD_MANIFEST, refused( undeclared, name ) );
+
+    TestPackages missing = TestPackages.connectors( "connector-demo", "0.1.0", "alpha" );
+    missing.files.remove( "server/connectors/alpha/connector.json" );
+    assertEquals( Reason.BAD_MANIFEST, refused( missing, name ) );
+
+    TestPackages wrongId = TestPackages.connectors( "connector-demo", "0.1.0", "alpha" )
+      .text( "server/connectors/alpha/connector.json", TestPackages.descriptor( "beta" ) );
+    assertEquals( Reason.WRONG_ID, refused( wrongId, name ) );
+
+    TestPackages broken = TestPackages.connectors( "connector-demo", "0.1.0", "alpha" )
+      .text( "server/connectors/alpha/connector.json", "{\"descriptorVersion\":1}" );
+    assertEquals( Reason.BAD_MANIFEST, refused( broken, name ) );
+  }
+
+  @Test
+  void refusesAConnectorFolderWithUnexpectedFiles() throws Exception {
+    String name = "connector-demo-0.1.0.hpk";
+    TestPackages noJar = TestPackages.connectors( "connector-demo", "0.1.0", "alpha" );
+    noJar.files.remove( "server/connectors/alpha/lib/alpha-driver.jar" );
+    noJar.text( "server/connectors/alpha/icon.svg", "<svg/>" );
+    assertEquals( Reason.NOT_A_PACKAGE, refused( noJar, name ) );
+
+    assertEquals( Reason.NOT_A_PACKAGE, refused( TestPackages.connectors( "connector-demo", "0.1.0", "alpha" )
+      .text( "server/connectors/alpha/lib/run.sh", "x" ), name ) );
+    assertEquals( Reason.NOT_A_PACKAGE, refused( TestPackages.connectors( "connector-demo", "0.1.0", "alpha" )
+      .text( "server/connectors/alpha/lib/nested/x.jar", "x" ), name ) );
+    assertEquals( Reason.NOT_A_PACKAGE, refused( TestPackages.connectors( "connector-demo", "0.1.0", "alpha" )
+      .text( "server/connectors/alpha/plugin.xml", "x" ), name ) );
+    assertEquals( Reason.NOT_A_PACKAGE, refused( TestPackages.connectors( "connector-demo", "0.1.0", "alpha" )
+      .text( "server/connectors/readme.txt", "x" ), name ) );
+
+    Path ok = TestPackages.connectors( "connector-demo", "0.1.0", "alpha" )
+      .text( "server/connectors/alpha/icon.svg", "<svg/>" )
+      .text( "server/connectors/alpha/licenses/LICENSE-driver.txt", "BSD" )
+      .write( dir, name );
+    try ( PluginPackage p = PluginPackage.open( ok ) ) {
+      assertEquals( 1, p.connectors().size() );
+    }
+  }
+
+  @Test
+  void aCustomerSuppliedDriverNeedsNoJarInThePackage() throws Exception {
+    TestPackages p = TestPackages.connectors( "connector-demo", "0.1.0", "alpha" );
+    p.files.remove( "server/connectors/alpha/lib/alpha-driver.jar" );
+    p.text( "server/connectors/alpha/connector.json", TestPackages.descriptor( "alpha" ).replace( "\"properties\"",
+      "\"driver\":{\"source\":\"customer\",\"files\":[\"alpha*.jar\"],\"accepted\":{\"versions\":\">=1.0.0\"}},"
+        + "\"properties\"" ) );
+    p.text( "server/connectors/alpha/icon.svg", "<svg/>" );
+    try ( PluginPackage pkg = PluginPackage.open( p.write( dir, "connector-demo-0.1.0.hpk" ) ) ) {
+      assertEquals( "alpha*.jar", pkg.connectors().get( 0 ).driver().files().get( 0 ) );
+    }
+  }
+
+  @Test
   void refusesABadManifest() throws Exception {
     TestPackages p = TestPackages.server( "demo", "1.2.0" ).text( "helix-plugin.json", "{\"manifestVersion\":1}" );
     assertEquals( Reason.BAD_MANIFEST, refused( p, "demo-1.2.0.hpk" ) );

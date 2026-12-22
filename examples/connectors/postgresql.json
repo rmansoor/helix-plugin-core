@@ -1,0 +1,32 @@
+{
+  "descriptorVersion": 1,
+  "id": "postgresql",
+  "name": "PostgreSQL",
+  "description": "PostgreSQL 12 and later.",
+  "category": "database",
+  "kind": "jdbc",
+  "jdbc": {
+    "driverClass": "org.postgresql.Driver",
+    "urlTemplate": "jdbc:postgresql://{host}:{port}/{database}",
+    "urlPrefixes": ["jdbc:postgresql:"],
+    "kettleType": "POSTGRESQL",
+    "platformDialect": "POSTGRESQL",
+    "validationQuery": "SELECT 1"
+  },
+  "driver": { "source": "bundled" },
+  "properties": [
+    { "name": "host", "label": "Host", "type": "string", "required": true, "group": "basic" },
+    { "name": "port", "label": "Port", "type": "int", "required": true, "default": 5432, "group": "basic" },
+    { "name": "database", "label": "Database", "type": "string", "required": true, "group": "basic" },
+    { "name": "user", "label": "User", "type": "string", "required": true, "group": "auth" },
+    { "name": "password", "label": "Password", "type": "string", "secret": true, "group": "auth" },
+    { "name": "sslmode", "label": "SSL", "type": "enum", "values": ["disable", "require", "verify-ca", "verify-full"], "default": "require", "group": "advanced" },
+    { "name": "sslrootcert", "label": "CA certificate", "type": "file", "group": "advanced",
+      "showWhen": { "property": "sslmode", "equals": ["verify-ca", "verify-full"] } }
+  ],
+  "auth": [
+    { "id": "password", "label": "User and password", "properties": ["user", "password"] }
+  ],
+  "capabilities": ["read", "write", "replace", "upsert", "browse", "sql", "test", "transactions", "pushdown"],
+  "limits": { "connectTimeoutSeconds": 15, "fetchSize": 1000, "maxPoolSize": 20 }
+}

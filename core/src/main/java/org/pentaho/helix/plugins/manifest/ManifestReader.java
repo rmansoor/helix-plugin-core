@@ -8,16 +8,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.pentaho.helix.plugins.PackageRefusedException;
-import org.pentaho.helix.plugins.Refusal;
 import org.pentaho.helix.plugins.Refusal.Reason;
 import org.pentaho.helix.plugins.version.Version;
 import org.pentaho.helix.plugins.version.VersionRange;
@@ -28,7 +23,7 @@ import org.pentaho.helix.plugins.version.VersionRange;
  */
 public final class ManifestReader {
 
-  static final Pattern PLUGIN_ID = Pattern.compile( "^[a-z][a-z0-9-]{1,63}$" );
+  public static final Pattern PLUGIN_ID = Pattern.compile( "^[a-z][a-z0-9-]{1,63}$" );
   static final Pattern LICENSE = Pattern.compile( "^(none|[a-z][a-z0-9]*(\\.[a-z0-9][a-z0-9-]*)+)$" );
   static final Pattern KETTLE_LINE = Pattern.compile( "^[0-9]+\\.[0-9]+$" );
   static final Pattern NAME = Pattern.compile( "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" );
@@ -38,7 +33,7 @@ public final class ManifestReader {
   static final Pattern SHA256 = Pattern.compile( "^[0-9a-f]{64}$" );
   static final Pattern RELATIVE_PATH =
     Pattern.compile( "^(?!.*(^|/)\\.{1,2}(/|$))[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$" );
-  static final Pattern RANGE_TOKEN =
+  public static final Pattern RANGE_TOKEN =
     Pattern.compile( "^(>=|<=|>|<|=|\\^|~)?[0-9]+(\\.[0-9]+){0,3}(-[0-9A-Za-z.-]+)?$" );
 
   /** Manifests are small; a larger file is refused before it is parsed. */
@@ -78,7 +73,7 @@ public final class ManifestReader {
   }
 
   public static Manifest read( JsonNode root ) throws PackageRefusedException {
-    Check c = new Check();
+    JsonCheck c = new JsonCheck( "helix-plugin.json" );
     if ( root == null || !root.isObject() ) {
       throw new PackageRefusedException( Reason.BAD_MANIFEST, "helix-plugin.json must hold a JSON object" );
     }
@@ -151,7 +146,8 @@ public final class ManifestReader {
     Manifest.Provides provides = Manifest.Provides.NOTHING;
     JsonNode p = c.object( root, "provides" );
     if ( p != null ) {
-      c.only( p, "provides.", "contentTypes", "menus", "adminTabs", "restPaths", "steps", "jobEntries", "bundles" );
+      c.only( p, "provides.", "contentTypes", "menus", "adminTabs", "restPaths", "steps", "jobEntries", "bundles",
+        "connectors" );
       List<Manifest.Bundle> bundles = c.objects( p, "bundles", "provides.bundles", ( n ) -> {
         c.only( n, "provides.bundles[].", "id", "version" );
         return new Manifest.Bundle( c.text( n, "id", PLUGIN_ID, true ), c.version( n, "version", true ) );
@@ -163,7 +159,8 @@ public final class ManifestReader {
         c.strings( p, "restPaths", "provides.restPaths", REST_PATH, true ),
         c.strings( p, "steps", "provides.steps", NAME, true ),
         c.strings( p, "jobEntries", "provides.jobEntries", NAME, true ),
-        bundles );
+        bundles,
+        c.strings( p, "connectors", "provides.connectors", PLUGIN_ID, true ) );
     }
 
     List<Manifest.Permission> permissions = c.objects( root, "permissions", "permissions", ( n ) -> {
@@ -198,132 +195,5 @@ public final class ManifestReader {
     }
     return new Manifest( manifestVersion, id, name, version, vendor, description, kind, license, requires, provides,
       permissions, settings, data, pdiFolder, safety );
-  }
-
-  /** Collects problems while reading, so a manifest's author sees all of them at once. */
-  private static final class Check {
-    final List<Refusal> problems = new ArrayList<>();
-
-    void fail( String message ) {
-      problems.add( new Refusal( Reason.BAD_MANIFEST, "helix-plugin.json: " + message ) );
-    }
-
-    void only( JsonNode node, String prefix, String... allowed ) {
-      Set<String> names = Set.of( allowed );
-      for ( Iterator<String> it = node.fieldNames(); it.hasNext(); ) {
-        String f = it.next();
-        if ( !names.contains( f ) ) {
-          fail( "unknown field " + prefix + f );
-        }
-      }
-    }
-
-    String text( JsonNode node, String field, Pattern pattern, boolean required ) {
-      JsonNode v = node.get( field );
-      if ( v == null || v.isNull() ) {
-        if ( required ) {
-          fail( field + " is missing" );
-        }
-        return null;
-      }
-      if ( !v.isTextual() ) {
-        fail( field + " must be text" );
-        return null;
-      }
-      if ( pattern != null && !pattern.matcher( v.textValue() ).matches() ) {
-        fail( field + " has a value that isn't allowed: " + v.textValue() );
-        return null;
-      }
-      return v.textValue();
-    }
-
-    String text( JsonNode node, String field, int min, int max, boolean required ) {
-      String s = text( node, field, null, required );
-      if ( s != null && ( s.length() < min || s.length() > max ) ) {
-        fail( field + " must be " + min + " to " + max + " characters long" );
-      }
-      return s;
-    }
-
-    Version version( JsonNode node, String field, boolean required ) {
-      String s = text( node, field, null, required );
-      if ( s == null ) {
-        return null;
-      }
-      if ( !Version.isSemver( s ) ) {
-        fail( field + " must be a semantic version (1.2.3 or 1.2.3-rc.1), not " + s );
-        return null;
-      }
-      return Version.parse( s );
-    }
-
-    VersionRange range( JsonNode node, String field, String label ) {
-      String s = text( node, field, null, false );
-      if ( s == null ) {
-        return null;
-      }
-      boolean ok = s.equals( "*" ) || ( !s.isEmpty() && !s.startsWith( " " ) && !s.endsWith( " " )
-        && !s.contains( "  " ) && List.of( s.split( " " ) ).stream().allMatch( t -> RANGE_TOKEN.matcher( t ).matches() ) );
-      if ( !ok ) {
-        fail( label + " is not a version range: " + s );
-        return null;
-      }
-      return VersionRange.parse( s );
-    }
-
-    JsonNode object( JsonNode node, String field ) {
-      JsonNode v = node.get( field );
-      if ( v == null ) {
-        return null;
-      }
-      if ( !v.isObject() ) {
-        fail( field + " must be an object" );
-        return null;
-      }
-      return v;
-    }
-
-    List<String> strings( JsonNode node, String field, String label, Pattern pattern, boolean unique ) {
-      JsonNode v = node.get( field );
-      if ( v == null ) {
-        return List.of();
-      }
-      if ( !v.isArray() ) {
-        fail( label + " must be a list" );
-        return List.of();
-      }
-      List<String> out = new ArrayList<>();
-      Set<String> seen = new HashSet<>();
-      for ( JsonNode e : v ) {
-        if ( !e.isTextual() || !pattern.matcher( e.textValue() ).matches() ) {
-          fail( label + " has a value that isn't allowed: " + e );
-        } else if ( unique && !seen.add( e.textValue() ) ) {
-          fail( label + " names " + e.textValue() + " twice" );
-        } else {
-          out.add( e.textValue() );
-        }
-      }
-      return List.copyOf( out );
-    }
-
-    <T> List<T> objects( JsonNode node, String field, String label, Function<JsonNode, T> read ) {
-      JsonNode v = node.get( field );
-      if ( v == null ) {
-        return List.of();
-      }
-      if ( !v.isArray() ) {
-        fail( label + " must be a list" );
-        return List.of();
-      }
-      List<T> out = new ArrayList<>();
-      for ( JsonNode e : v ) {
-        if ( !e.isObject() ) {
-          fail( label + " entries must be objects" );
-        } else {
-          out.add( read.apply( e ) );
-        }
-      }
-      return List.copyOf( out );
-    }
   }
 }

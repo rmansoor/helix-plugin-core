@@ -1,0 +1,234 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/rmansoor/helix-plugin-core/schema/connector.schema.json",
+  "title": "Helix connector descriptor (connector.json), descriptorVersion 1",
+  "description": "Describes one connector inside a plugin package, at server/connectors/<id>/connector.json. See docs/connector-format.md. Rules that JSON Schema can't state (URL placeholders name properties, secrets stay out of the URL, showWhen and auth name properties that exist) are checked by ConnectorReader.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["descriptorVersion", "id", "name", "category", "kind", "properties", "capabilities"],
+  "properties": {
+    "descriptorVersion": {
+      "description": "Version of this descriptor format. A reader refuses a descriptorVersion it does not know.",
+      "const": 1
+    },
+    "id": {
+      "description": "Connector id, unique among installed connectors. It is also its folder name, server/connectors/<id>/.",
+      "$ref": "#/$defs/id"
+    },
+    "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "description": { "type": "string", "maxLength": 1000 },
+    "category": {
+      "enum": ["database", "warehouse", "lakehouse", "files", "nosql", "search", "streaming", "saas", "api"]
+    },
+    "kind": {
+      "description": "jdbc: a JDBC driver. native: an implementation of the connector SPI (sources that have no good JDBC driver).",
+      "enum": ["jdbc", "native"]
+    },
+    "jdbc": {
+      "description": "Required for kind jdbc, not allowed for kind native.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["driverClass", "urlTemplate", "urlPrefixes"],
+      "properties": {
+        "driverClass": { "$ref": "#/$defs/className" },
+        "urlTemplate": {
+          "description": "The JDBC URL, with {property} placeholders. Secret properties may not appear in it: they go to the driver as connection properties.",
+          "type": "string",
+          "pattern": "^jdbc:[^\\s]+$",
+          "maxLength": 1000
+        },
+        "urlPrefixes": {
+          "description": "URL prefixes this connector accepts, each ending with ':' (jdbc:postgresql:). The URL template must start with one of them.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^jdbc:[a-z0-9][a-z0-9:._-]*:$", "maxLength": 100 }
+        },
+        "kettleType": {
+          "description": "The Kettle database type id it reuses for SQL generation in pipelines (POSTGRESQL), or GENERIC.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9/_-]{0,63}$"
+        },
+        "platformDialect": {
+          "description": "The platform dialect it reuses (its short name, POSTGRESQL), or GENERIC.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9/_-]{0,63}$"
+        },
+        "validationQuery": { "type": "string", "minLength": 1, "maxLength": 200 }
+      }
+    },
+    "native": {
+      "description": "Required for kind native, not allowed for kind jdbc.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["factoryClass"],
+      "properties": {
+        "factoryClass": { "$ref": "#/$defs/className" }
+      }
+    },
+    "driver": {
+      "description": "Where the jars in lib/ come from. bundled (the default): in the package. customer: the customer supplies them; the server never downloads a driver.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source"],
+      "properties": {
+        "source": { "enum": ["bundled", "customer"] },
+        "files": {
+          "description": "File names the customer supplies (a * stands for any characters except /).",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9*][A-Za-z0-9.*_-]{0,127}$" }
+        },
+        "accepted": {
+          "description": "Which supplied builds load: a version range, sha256 checksums, or both.",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "versions": { "$ref": "#/$defs/range" },
+            "sha256": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+            }
+          }
+        },
+        "downloadUrl": {
+          "description": "The vendor's download page, shown to the administrator. Never fetched by the server.",
+          "type": "string",
+          "pattern": "^https://[^\\s]+$",
+          "maxLength": 500
+        }
+      }
+    },
+    "properties": {
+      "description": "The connection settings, in the order the form shows them.",
+      "type": "array",
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/property" }
+    },
+    "auth": {
+      "description": "Sign-in methods offered, each naming the properties it uses.",
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label"],
+        "properties": {
+          "id": { "enum": ["none", "password", "key-pair", "oauth-client-credentials", "oauth-user", "iam", "cloud-identity", "token", "kerberos"] },
+          "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "properties": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "$ref": "#/$defs/propertyName" }
+          }
+        }
+      }
+    },
+    "capabilities": {
+      "description": "What the connector can do. The console and datasets offer only what is listed. read or write is required.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "enum": ["read", "write", "replace", "upsert", "bulk-load", "pushdown", "browse", "sql", "test", "transactions"] }
+    },
+    "limits": {
+      "description": "Defaults; an administrator may lower them per connection.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "connectTimeoutSeconds": { "type": "integer", "minimum": 1, "maximum": 600 },
+        "queryTimeoutSeconds": { "type": "integer", "minimum": 1, "maximum": 86400 },
+        "fetchSize": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+        "maxPoolSize": { "type": "integer", "minimum": 1, "maximum": 1000 }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "jdbc" } }, "required": ["kind"] },
+      "then": { "required": ["jdbc"], "not": { "required": ["native"] } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "native" } }, "required": ["kind"] },
+      "then": { "required": ["native"], "not": { "required": ["jdbc"] } }
+    },
+    {
+      "if": { "properties": { "driver": { "properties": { "source": { "const": "customer" } }, "required": ["source"] } }, "required": ["driver"] },
+      "then": { "properties": { "driver": { "required": ["files", "accepted"] } } }
+    },
+    {
+      "anyOf": [
+        { "properties": { "capabilities": { "contains": { "const": "read" } } } },
+        { "properties": { "capabilities": { "contains": { "const": "write" } } } }
+      ]
+    }
+  ],
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,63}$" },
+    "className": {
+      "type": "string",
+      "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)+$",
+      "maxLength": 300
+    },
+    "propertyName": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$" },
+    "range": {
+      "description": "Space-separated comparators, all of which must hold: >=1.0.0 <2.0.0, ^0.2.0, ~1.2.0, 1.2.3 or *. Up to four numbers.",
+      "type": "string",
+      "pattern": "^(\\*|((>=|<=|>|<|=|\\^|~)?[0-9]+(\\.[0-9]+){0,3}(-[0-9A-Za-z.-]+)?)( ((>=|<=|>|<|=|\\^|~)?[0-9]+(\\.[0-9]+){0,3}(-[0-9A-Za-z.-]+)?))*)$"
+    },
+    "property": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "label", "type"],
+      "properties": {
+        "name": { "$ref": "#/$defs/propertyName" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "type": { "enum": ["string", "int", "bool", "enum", "file", "text"] },
+        "required": { "type": "boolean" },
+        "default": { "type": ["string", "integer", "boolean"] },
+        "secret": {
+          "description": "Stored encrypted with the server's key, write-only, never logged. A secret has no default and never appears in the URL template.",
+          "type": "boolean"
+        },
+        "values": {
+          "description": "The choices of an enum property.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+        },
+        "group": { "enum": ["basic", "auth", "advanced"] },
+        "showWhen": {
+          "description": "Show the property only when another property has one of these values.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["property", "equals"],
+          "properties": {
+            "property": { "$ref": "#/$defs/propertyName" },
+            "equals": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": ["string", "integer", "boolean"] }
+            }
+          }
+        },
+        "help": { "type": "string", "maxLength": 500 }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "enum" } }, "required": ["type"] },
+          "then": { "required": ["values"] },
+          "else": { "not": { "required": ["values"] } }
+        },
+        {
+          "if": { "properties": { "secret": { "const": true } }, "required": ["secret"] },
+          "then": { "not": { "required": ["default"] } }
+        }
+      ]
+    }
+  }
+}

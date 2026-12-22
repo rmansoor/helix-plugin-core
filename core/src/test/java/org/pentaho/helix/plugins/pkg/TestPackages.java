@@ -28,6 +28,31 @@ public final class TestPackages {
     return p;
   }
 
+  /** A server plugin that carries JDBC connectors (CWBA-617), each with a descriptor and a jar in its lib/. */
+  public static TestPackages connectors( String id, String version, String... connectorIds ) {
+    TestPackages p = new TestPackages();
+    StringBuilder ids = new StringBuilder();
+    for ( String c : connectorIds ) {
+      ids.append( ids.length() == 0 ? "" : "," ).append( '"' ).append( c ).append( '"' );
+      p.text( "server/connectors/" + c + "/connector.json", descriptor( c ) );
+      p.text( "server/connectors/" + c + "/lib/" + c + "-driver.jar", "jar bytes" );
+    }
+    p.text( "helix-plugin.json", "{\"manifestVersion\":1,\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"version\":\""
+      + version + "\",\"vendor\":\"Test\",\"kind\":\"server\",\"license\":\"none\","
+      + "\"requires\":{\"helix\":\">=1.0.0 <2.0.0\"},\"provides\":{\"connectors\":[" + ids + "]}}" );
+    p.text( "sbom.json", "{\"bomFormat\":\"CycloneDX\",\"specVersion\":\"1.5\",\"components\":[]}" );
+    return p;
+  }
+
+  /** A small valid JDBC connector descriptor with the given id. */
+  public static String descriptor( String connectorId ) {
+    return "{\"descriptorVersion\":1,\"id\":\"" + connectorId + "\",\"name\":\"" + connectorId + "\","
+      + "\"category\":\"database\",\"kind\":\"jdbc\",\"jdbc\":{\"driverClass\":\"com.example.Driver\","
+      + "\"urlTemplate\":\"jdbc:" + connectorId + ":{db}\",\"urlPrefixes\":[\"jdbc:" + connectorId + ":\"]},"
+      + "\"properties\":[{\"name\":\"db\",\"label\":\"Database\",\"type\":\"string\"}],"
+      + "\"capabilities\":[\"read\"]}";
+  }
+
   public TestPackages text( String path, String content ) {
     files.put( path, content.getBytes( StandardCharsets.UTF_8 ) );
     return this;

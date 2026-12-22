@@ -175,6 +175,27 @@ class ResolverTest {
   }
 
   @Test
+  void refusesTwoPluginsThatCarryTheSameConnector() throws Exception {
+    // the example needs Helix 1.1; this test server is 1.0
+    Consumer<ObjectNode> on10 = x -> x.with( "requires" ).put( "helix", ">=1.0.0 <2.0.0" );
+    Manifest installed = example( "connector-postgresql", on10 );
+    Manifest other = example( "connector-postgresql", x -> {
+      on10.accept( x );
+      x.put( "id", "connector-cockroach" );
+      x.with( "provides" ).putArray( "connectors" ).add( "cockroachdb" );
+    } );
+    Resolver.Result r = Resolver.check( other, Resolver.Target.server( server(), List.of( installed ) ) );
+    assertEquals( List.of( Reason.CLASH ), reasons( r ) );
+    assertTrue( r.refusals().get( 0 ).message().contains( "connector cockroachdb" ), r.refusals().toString() );
+    Manifest upgrade = example( "connector-postgresql", x -> {
+      on10.accept( x );
+      x.put( "version", "0.2.0" );
+    } );
+    assertTrue( Resolver.check( upgrade, Resolver.Target.server( server(), List.of( installed ) ) ).ok(),
+      "an upgrade is fine" );
+  }
+
+  @Test
   void anUpgradeDoesNotClashWithItself() throws Exception {
     Manifest next = example( "studio-reporting", x -> x.put( "version", "0.2.0" ) );
     assertTrue( Resolver.check( next, Resolver.Target.server( server(),

@@ -76,6 +76,12 @@
         },
         "steps": { "$ref": "#/$defs/names", "description": "PDI step plugin ids." },
         "jobEntries": { "$ref": "#/$defs/names", "description": "PDI job entry plugin ids." },
+        "connectors": {
+          "description": "Connector ids it carries, one folder server/connectors/<id>/ with a connector.json each (see docs/connector-format.md).",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/pluginId" }
+        },
         "bundles": {
           "description": "Libraries the plugin carries its own copy of (for example studio-common), so the manager can warn when installed plugins carry different versions.",
           "type": "array",

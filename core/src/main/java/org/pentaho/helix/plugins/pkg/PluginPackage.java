@@ -34,6 +34,8 @@ import java.util.zip.ZipFile;
 import org.pentaho.helix.plugins.PackageRefusedException;
 import org.pentaho.helix.plugins.Refusal;
 import org.pentaho.helix.plugins.Refusal.Reason;
+import org.pentaho.helix.plugins.connector.ConnectorDescriptor;
+import org.pentaho.helix.plugins.connector.ConnectorReader;
 import org.pentaho.helix.plugins.manifest.Manifest;
 import org.pentaho.helix.plugins.manifest.ManifestReader;
 
@@ -60,13 +62,15 @@ public final class PluginPackage implements Closeable {
   private final ZipFile zip;
   private final Limits limits;
   private final Manifest manifest;
+  private final List<ConnectorDescriptor> connectors;
   private final Map<String, String> sums;
   private final byte[] sumsBytes;
   private final byte[] signature;
   private final String sha256;
 
   private PluginPackage( Path file, ZipFile zip, Limits limits, Manifest manifest, Map<String, String> sums,
-                         byte[] sumsBytes, byte[] signature, String sha256 ) {
+                         byte[] sumsBytes, byte[] signature, String sha256, List<ConnectorDescriptor> connectors ) {
+    this.connectors = connectors;
     this.file = file;
     this.zip = zip;
     this.limits = limits;
@@ -234,9 +238,91 @@ public final class PluginPackage implements Closeable {
     if ( !bad.isEmpty() ) {
       throw new PackageRefusedException( bad );
     }
+    // 4. connectors (CWBA-617): exactly the declared ones, each with a valid connector.json in its own folder
+    List<ConnectorDescriptor> connectors = connectors( zip, files, manifest );
     byte[] signature = files.containsKey( SIGNATURE ) ? read( zip, files.get( SIGNATURE ), 64 << 10, SIGNATURE ) : null;
     return new PluginPackage( file, zip, limits, manifest, Collections.unmodifiableMap( sums ), sumsBytes, signature,
-      fileSha );
+      fileSha, connectors );
+  }
+
+  /** Where connectors sit in a package: {@code server/connectors/}. */
+  public static final String CONNECTORS = SERVER + "/" + ConnectorDescriptor.FOLDER + "/";
+
+  /**
+   * The connectors in the package: {@code provides.connectors} must name exactly the folders under
+   * {@code server/connectors/}, each holding a {@code connector.json} whose id is its folder name, nothing but that
+   * file, {@code icon.svg} and the {@code lib/} and {@code licenses/} folders, and, for a bundled JDBC driver, at least
+   * one jar in {@code lib/}.
+   */
+  private static List<ConnectorDescriptor> connectors( ZipFile zip, Map<String, ZipEntry> files, Manifest manifest )
+    throws PackageRefusedException {
+    List<String> declared = manifest.provides().connectors();
+    Set<String> folders = new java.util.TreeSet<>();
+    List<Refusal> bad = new ArrayList<>();
+    for ( String path : files.keySet() ) {
+      if ( !path.startsWith( CONNECTORS ) ) {
+        continue;
+      }
+      String rest = path.substring( CONNECTORS.length() );
+      int slash = rest.indexOf( '/' );
+      if ( slash < 0 ) {
+        bad.add( new Refusal( Reason.NOT_A_PACKAGE, path + " must be inside a connector's folder, "
+          + CONNECTORS + "<id>/" ) );
+        continue;
+      }
+      folders.add( rest.substring( 0, slash ) );
+      String inside = rest.substring( slash + 1 );
+      boolean allowed = inside.equals( ConnectorDescriptor.FILE ) || inside.equals( "icon.svg" )
+        || inside.startsWith( ConnectorDescriptor.LIB + "/" ) && !inside.substring( 4 ).contains( "/" )
+        || inside.startsWith( "licenses/" );
+      if ( !allowed ) {
+        bad.add( new Refusal( Reason.NOT_A_PACKAGE, path + " is not allowed in a connector's folder (connector.json, "
+          + "icon.svg, lib/*.jar and licenses/ only)" ) );
+      } else if ( inside.startsWith( ConnectorDescriptor.LIB + "/" ) && !inside.endsWith( ".jar" ) ) {
+        bad.add( new Refusal( Reason.NOT_A_PACKAGE, path + ": a connector's lib/ holds only .jar files" ) );
+      }
+    }
+    for ( String f : folders ) {
+      if ( !declared.contains( f ) ) {
+        bad.add( new Refusal( Reason.BAD_MANIFEST, CONNECTORS + f + "/ is not named in provides.connectors" ) );
+      }
+    }
+    List<ConnectorDescriptor> out = new ArrayList<>();
+    for ( String id : declared ) {
+      String at = CONNECTORS + id + "/" + ConnectorDescriptor.FILE;
+      ZipEntry e = files.get( at );
+      if ( e == null ) {
+        bad.add( new Refusal( Reason.BAD_MANIFEST, "provides.connectors names " + id + ", but " + at
+          + " is missing" ) );
+        continue;
+      }
+      try ( InputStream in = zip.getInputStream( e ) ) {
+        ConnectorDescriptor d = ConnectorReader.read( in, at );
+        if ( !id.equals( d.id() ) ) {
+          bad.add( new Refusal( Reason.WRONG_ID, at + " has id " + d.id() + "; it must be its folder name, " + id ) );
+        }
+        String lib = CONNECTORS + id + "/" + ConnectorDescriptor.LIB + "/";
+        boolean hasJar = files.keySet().stream().anyMatch( p -> p.startsWith( lib ) && p.endsWith( ".jar" ) );
+        if ( d.driver().source() == ConnectorDescriptor.Driver.Source.BUNDLED && !hasJar ) {
+          bad.add( new Refusal( Reason.NOT_A_PACKAGE, "connector " + id + " bundles its driver but " + lib
+            + " holds no jar" ) );
+        }
+        out.add( d );
+      } catch ( PackageRefusedException r ) {
+        bad.addAll( r.refusals() );
+      } catch ( IOException x ) {
+        bad.add( new Refusal( Reason.NOT_A_PACKAGE, at + " can't be read: " + x.getMessage() ) );
+      }
+    }
+    if ( !bad.isEmpty() ) {
+      throw new PackageRefusedException( bad );
+    }
+    return List.copyOf( out );
+  }
+
+  /** The connectors the package carries (CWBA-617), checked; empty for a package without connectors. */
+  public List<ConnectorDescriptor> connectors() {
+    return connectors;
   }
 
   /** Why a path inside a package isn't safe, if it isn't. */
