@@ -1,0 +1,22 @@
+{
+  "manifestVersion": 1,
+  "id": "helix-tray",
+  "name": "Tray",
+  "version": "0.1.0",
+  "vendor": "Helix",
+  "description": "Runs pipelines on a fleet of Carte workers. The PDI part is the worker plugin that registers Carte with Tray.",
+  "kind": "both",
+  "license": "helix.tray",
+  "requires": {
+    "helix": ">=1.0.0 <2.0.0",
+    "kettle": ["10.1", "11.1"],
+    "java": 17
+  },
+  "provides": {
+    "menus": ["admin.perspective.overlay.helix-tray"],
+    "adminTabs": ["tray"],
+    "restPaths": ["/plugin/helix-tray/api"]
+  },
+  "settings": ["tray.properties"],
+  "pdi": { "folder": "tray" }
+}

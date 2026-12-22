@@ -1,0 +1,20 @@
+{
+  "manifestVersion": 1,
+  "id": "helix-sso",
+  "name": "Single sign-on",
+  "version": "0.1.0",
+  "vendor": "Helix",
+  "description": "Sign in with OpenID Connect or SAML, and API access tokens.",
+  "kind": "server",
+  "license": "helix.sso",
+  "requires": {
+    "helix": ">=1.0.0 <2.0.0",
+    "java": 17
+  },
+  "provides": {
+    "adminTabs": ["sso"],
+    "restPaths": ["/plugin/helix-sso/api"]
+  },
+  "settings": ["sso.properties"],
+  "safety": ["sign-in"]
+}

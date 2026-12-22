@@ -1,0 +1,26 @@
+{
+  "manifestVersion": 1,
+  "id": "studio-pipelines",
+  "name": "Studio Pipelines",
+  "version": "0.1.0",
+  "vendor": "Helix",
+  "description": "Design and run PDI pipelines in the browser. The PDI part carries the steps it adds.",
+  "kind": "both",
+  "license": "helix.studio-pipelines",
+  "requires": {
+    "helix": ">=1.0.0 <2.0.0",
+    "kettle": ["11.1"],
+    "java": 17,
+    "plugins": [{ "id": "studio-common", "version": "^0.2.0" }]
+  },
+  "provides": {
+    "contentTypes": ["ktr", "kjb"],
+    "menus": ["startup.studioPipelines"],
+    "restPaths": ["/plugin/studio-pipelines/api"],
+    "bundles": [{ "id": "studio-common", "version": "0.2.0" }]
+  },
+  "data": [
+    { "root": "system", "path": "studio-secrets", "secret": true }
+  ],
+  "pdi": { "folder": "studio-pipelines-steps" }
+}
