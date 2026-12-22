@@ -19,7 +19,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.pentaho.helix.plugins.PackageRefusedException;
 import org.pentaho.helix.plugins.connector.ConnectorDescriptor;
 import org.pentaho.helix.plugins.connector.ConnectorReader;
@@ -33,6 +35,9 @@ import org.pentaho.helix.plugins.connector.ConnectorReader;
  * that can't be used (a bad descriptor, a missing jar, the same id in two plugins) is left out and listed in
  * {@link #problems()}; the others load. Callers ask for a connector by id ({@link #connector}) or by URL
  * ({@link #forUrl}) and never need {@code Class.forName} or a driver jar in WEB-INF/lib.
+ *
+ * <p>{@link #add} loads the connectors of a plugin installed while the server runs (CWBA-633): a connector id the
+ * registry already has is refused, so a loaded connector is never replaced while pools may use it.
  *
  * <p>{@link #close()} unloads everything: the shims leave DriverManager, drivers that registered themselves are
  * deregistered from inside their own loader, and the loaders are closed, so nothing keeps them in memory.
@@ -161,15 +166,24 @@ public final class ConnectorRegistry implements AutoCloseable {
   private final List<Problem> problems;
   private final List<Waiting> waiting;
   private final boolean registered;
+  private final Options options;
+  private final Path driversFolder;
   private volatile boolean closed;
 
-  private ConnectorRegistry( Map<String, Connector> connectors, List<Problem> problems, List<Waiting> waiting,
-                             boolean registered ) {
-    this.waiting = waiting;
-    this.connectors = connectors;
-    this.problems = problems;
-    this.registered = registered;
+  private ConnectorRegistry( Read read, Path driversFolder, Options options ) {
+    this.connectors = Collections.synchronizedMap( new LinkedHashMap<>( read.loaded() ) );
+    this.problems = new CopyOnWriteArrayList<>( read.problems() );
+    this.waiting = new CopyOnWriteArrayList<>( read.waiting() );
+    this.registered = options.registerWithDriverManager();
+    this.options = options;
+    this.driversFolder = driversFolder;
   }
+
+  /** What {@link #add} loaded, and what it left out. */
+  public record Added( List<Connector> loaded, List<Problem> problems, List<Waiting> waiting ) { }
+
+  /** What reading some plugin folders gave. */
+  private record Read( Map<String, Connector> loaded, List<Problem> problems, List<Waiting> waiting ) { }
 
   /**
    * Loads the connectors of every plugin folder in {@code systemFolder} ({@code pentaho-solutions/system}). Folders
@@ -204,6 +218,38 @@ public final class ConnectorRegistry implements AutoCloseable {
    * ({@code system/connector-drivers}, one folder per connector id), checked by {@link CustomerDrivers}.
    */
   public static ConnectorRegistry loadPlugins( List<Path> pluginFolders, Path driversFolder, Options options )
+    throws IOException {
+    return new ConnectorRegistry( read( pluginFolders, driversFolder, options, Map.of() ), driversFolder, options );
+  }
+
+  /**
+   * Loads the connectors of plugins installed while the server runs (CWBA-633), with the options and drivers folder
+   * this registry was loaded with. A connector whose id this registry already has, loaded or waiting for its driver,
+   * is left out and listed in the answer's problems: a restart applies it. The others are added; nothing already
+   * loaded changes.
+   *
+   * @throws IllegalStateException when the registry is closed
+   */
+  public synchronized Added add( List<Path> pluginFolders ) throws IOException {
+    if ( closed ) {
+      throw new IllegalStateException( "the connector registry is closed" );
+    }
+    Map<String, String> taken = new TreeMap<>();
+    for ( Connector c : connectors() ) {
+      taken.put( c.id(), c.pluginId() );
+    }
+    for ( Waiting w : waiting ) {
+      taken.putIfAbsent( w.descriptor().id(), w.pluginId() );
+    }
+    Read r = read( pluginFolders, driversFolder, options, taken );
+    connectors.putAll( r.loaded() );
+    problems.addAll( r.problems() );
+    waiting.addAll( r.waiting() );
+    return new Added( List.copyOf( r.loaded().values() ), r.problems(), r.waiting() );
+  }
+
+  /** Reads the plugin folders; a connector id in {@code taken} (id to plugin) is left out. */
+  private static Read read( List<Path> pluginFolders, Path driversFolder, Options options, Map<String, String> taken )
     throws IOException {
     List<Problem> problems = new ArrayList<>();
     List<Waiting> waiting = new ArrayList<>();
@@ -260,6 +306,11 @@ public final class ConnectorRegistry implements AutoCloseable {
       }
       Found f = found.get( 0 );
       ConnectorDescriptor d = f.descriptor();
+      if ( taken.containsKey( d.id() ) ) {
+        problems.add( new Problem( d.id(), f.folder(), "the connector " + d.id() + " is already on this server (plugin "
+          + taken.get( d.id() ) + "); a restart sorts out which one is used" ) );
+        continue;
+      }
       List<URL> jars = jars( f.folder().resolve( ConnectorDescriptor.LIB ) );
       if ( d.driver().source() == ConnectorDescriptor.Driver.Source.CUSTOMER ) {
         // the jars the customer supplied, each one checked against the accepted builds (CWBA-623)
@@ -298,8 +349,7 @@ public final class ConnectorRegistry implements AutoCloseable {
       }
       loaded.put( d.id(), new Connector( d, f.pluginId(), f.folder(), loader, shim ) );
     }
-    return new ConnectorRegistry( Collections.synchronizedMap( loaded ), List.copyOf( problems ),
-      List.copyOf( waiting ), options.registerWithDriverManager() );
+    return new Read( loaded, List.copyOf( problems ), List.copyOf( waiting ) );
   }
 
   private static org.pentaho.helix.connector.spi.SourceConnector newSource( ClassLoader loader, String className,
@@ -381,23 +431,26 @@ public final class ConnectorRegistry implements AutoCloseable {
 
   /** The connectors that were left out, and why. */
   public List<Problem> problems() {
-    return problems;
+    return List.copyOf( problems );
   }
 
   /** The connectors waiting for a customer-supplied driver (CWBA-623), by id. */
   public List<Waiting> waiting() {
-    return waiting;
+    return List.copyOf( waiting );
   }
 
   /** Unloads every connector: shims leave DriverManager, drivers are deregistered, loaders closed. */
   @Override
   public void close() {
-    if ( closed ) {
-      return;
+    List<Connector> all;
+    synchronized ( this ) {
+      if ( closed ) {
+        return;
+      }
+      closed = true;
+      all = connectors();
+      connectors.clear();
     }
-    closed = true;
-    List<Connector> all = connectors();
-    connectors.clear();
     for ( Connector c : all ) {
       unload( c );
     }

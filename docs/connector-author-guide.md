@@ -88,8 +88,8 @@ Each connector runs in its own `ConnectorClassLoader` over its `lib/*.jar` (plus
   registers with `DriverManager`. It accepts only your URL prefixes, loads the real driver on first use, and runs each
   call with your loader as the thread's context class loader, so `ServiceLoader` lookups inside the driver find your
   jars.
-- **Unload cleanly.** At shutdown (and, later, when connectors are added or removed without a restart, CWBA-633) the
-  shim leaves `DriverManager`, drivers that registered themselves are deregistered from inside your loader, and the
+- **Unload cleanly.** A new connector can be loaded while the server runs (CWBA-633), but it is only unloaded at
+  shutdown; upgrades and removals still wait for a restart. At shutdown the shim leaves `DriverManager`, drivers that registered themselves are deregistered from inside your loader, and the
   loader is closed. It must then be garbage-collected. So: stop every thread you start (or make them daemons that end
   when the session closes), close pools and clients in `ConnectorSession.close()`, and don't park objects in static
   fields of server classes or in `ThreadLocal`s on threads you don't own. The kit's check 8 fails a connector that

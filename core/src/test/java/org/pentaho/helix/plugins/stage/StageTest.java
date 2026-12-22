@@ -86,6 +86,35 @@ class StageTest {
   }
 
   @Test
+  void oneChangeCanApplyWhileTheServerRuns() throws Exception {
+    stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.INSTALL );
+    stage( layout, dir, server( "other", "1.0.0" ), "other", "1.0.0", Action.INSTALL );
+    Applier applier = new Applier( layout, CLOCK );
+    assertTrue( applier.apply( "none" ).isEmpty(), "nothing staged for it" );
+
+    assertEquals( new Applier.Result( "demo", Action.INSTALL, Outcome.APPLIED, "1.0.0", null ),
+      applier.apply( "demo" ).orElseThrow() );
+    assertEquals( "1.0.0", Files.readString( system.resolve( "demo/version.txt" ) ) );
+    assertFalse( Files.exists( layout.action( "demo" ) ) );
+    assertFalse( Files.exists( layout.journal() ) );
+    assertEquals( "1.0.0", state().path( "plugins" ).path( "demo" ).path( "version" ).asText() );
+    assertTrue( applier.apply( "demo" ).isEmpty(), "applied once" );
+
+    assertFalse( Files.exists( system.resolve( "other" ) ), "the other change still waits for the start" );
+    assertTrue( Files.exists( layout.action( "other" ) ) );
+    assertEquals( List.of( new Applier.Result( "other", Action.INSTALL, Outcome.APPLIED, "1.0.0", null ) ), apply() );
+  }
+
+  @Test
+  void anUnfinishedChangeKeepsEveryChangeForTheStart() throws Exception {
+    stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.INSTALL );
+    Files.writeString( layout.journal(), "{\"version\":1,\"applying\":{\"cut\":{}}}" );
+    assertTrue( new Applier( layout, CLOCK ).apply( "demo" ).isEmpty() );
+    assertFalse( Files.exists( system.resolve( "demo" ) ) );
+    assertTrue( Files.exists( layout.action( "demo" ) ) );
+  }
+
+  @Test
   void upgradeKeepsThePreviousVersionAndCarriesSettingsAndData() throws Exception {
     stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.INSTALL );
     apply();
