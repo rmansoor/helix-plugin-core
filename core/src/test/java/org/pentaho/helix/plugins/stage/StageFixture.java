@@ -38,6 +38,19 @@ final class StageFixture {
     return p;
   }
 
+  /** A server plugin that keeps its settings in the server's repository (CWBA-573). */
+  static TestPackages withRepositoryData( String id, String version ) {
+    TestPackages p = new TestPackages();
+    p.text( "helix-plugin.json", "{\"manifestVersion\":1,\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"version\":\""
+      + version + "\",\"vendor\":\"Test\",\"kind\":\"server\",\"license\":\"none\","
+      + "\"requires\":{\"helix\":\">=1.0.0 <2.0.0\"},"
+      + "\"data\":[{\"root\":\"repository\",\"path\":\"etc/" + id + "/connections.json\",\"secret\":true}]}" );
+    p.text( "server/plugin.xml", "<plugin name=\"" + id + "\"/>" );
+    p.text( "server/version.txt", version );
+    p.text( "sbom.json", "{\"bomFormat\":\"CycloneDX\",\"specVersion\":\"1.5\",\"components\":[]}" );
+    return p;
+  }
+
   /** A PDI plugin whose folder name differs from its id. */
   static TestPackages pdi( String id, String folder, String version ) {
     TestPackages p = new TestPackages();

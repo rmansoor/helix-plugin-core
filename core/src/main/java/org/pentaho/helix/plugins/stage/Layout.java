@@ -143,6 +143,14 @@ public final class Layout {
     return root().resolve( "journal.json" );
   }
 
+  /**
+   * Repository paths a removed plugin's "Remove data too" still has to delete, once the server's repository is up:
+   * {@code repository-cleanup.json} ({@link RepositoryCleanup}).
+   */
+  public Path repositoryCleanup() {
+    return root().resolve( "repository-cleanup.json" );
+  }
+
   /** Held while a process stages or applies: {@code lock}. */
   public Path lockFile() {
     return root().resolve( "lock" );

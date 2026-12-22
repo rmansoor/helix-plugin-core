@@ -46,7 +46,7 @@ for each kind are in [examples/](../examples).
 | `provides` | `contentTypes`, `menus`, `adminTabs`, `restPaths`, `steps`, `jobEntries`, `connectors`: what it adds, so the manager can refuse two plugins that claim the same thing. `connectors` names the connectors in `server/connectors/<id>/` ([connector-format.md](connector-format.md)). `bundles`: libraries it carries its own copy of (`studio-common`), so the manager can warn when installed plugins carry different versions. |
 | `permissions` | Platform permissions it adds: `id`, `name`, `defaultRoles`. |
 | `settings` | Files in its own folder that hold an administrator's settings. They are carried over on upgrade and roll back. |
-| `data` | Folders that hold user data or secrets (`root`: `system`, `plugin` or `kettle-home`; `path`; `secret`). Removing the plugin never deletes them unless "Remove data too" is chosen. |
+| `data` | Folders that hold user data or secrets (`root`: `system`, `plugin`, `kettle-home` or `repository`; `path`; `secret`). `repository` is the server's repository, with `path` below `etc/` (`etc/datasets/secure/vfs-connections.json`); the apply step can't reach it, so it writes the path to `.plugin-manager/repository-cleanup.json` and the server deletes it once its repository is up (CWBA-573). An install of the same plugin before that cancels it. Removing the plugin never deletes them unless "Remove data too" is chosen. |
 | `pdi.folder` | Folder name under the Kettle plugins folder, when it isn't the id. |
 | `safety` | `sign-in`: the plugin takes part in signing in, so it is disabled, removed or upgraded only after a local administrator sign-in without it is shown to work (CWBA-562). |
 

@@ -87,7 +87,7 @@ requirements are checked.
 - **`settings`:** files in the plugin's own folder that hold an administrator's settings, such as `settings.xml`.
   They are carried over on upgrade and roll back. Anything not listed is replaced by the new version's files.
 - **`data`:** folders that hold user data or secrets. Each entry has:
-  - `root`: `system`, `plugin` or `kettle-home`;
+  - `root`: `system`, `plugin`, `kettle-home` or `repository` (the server's repository, a path below `etc/`, deleted by the server at its next start);
   - `path`;
   - `secret: true` for secrets.
 

@@ -9,6 +9,7 @@ import static org.pentaho.helix.plugins.stage.StageFixture.pdi;
 import static org.pentaho.helix.plugins.stage.StageFixture.server;
 import static org.pentaho.helix.plugins.stage.StageFixture.stage;
 import static org.pentaho.helix.plugins.stage.StageFixture.tree;
+import static org.pentaho.helix.plugins.stage.StageFixture.withRepositoryData;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.file.Files;
@@ -220,6 +221,72 @@ class StageTest {
     new Stager( layout, CLOCK ).stageRollback( "demo", "admin" );
     apply();
     assertEquals( "1.0.0", Files.readString( system.resolve( "demo/version.txt" ) ) );
+  }
+
+  @Test
+  void repositoryDataIsLeftForTheServerToDelete() throws Exception {
+    stage( layout, dir, withRepositoryData( "cloud", "1.0.0" ), "cloud", "1.0.0", Action.INSTALL );
+    apply();
+    java.time.Duration wait = java.time.Duration.ofSeconds( 1 );
+
+    // without "Remove data too": nothing to delete
+    new Stager( layout, CLOCK ).stageRemove( "cloud", false, "admin" );
+    apply();
+    assertEquals( List.of(), RepositoryCleanup.pending( layout, wait ) );
+
+    stage( layout, dir, withRepositoryData( "cloud", "1.0.0" ), "cloud", "1.0.0", Action.INSTALL );
+    apply();
+    new Stager( layout, CLOCK ).stageRemove( "cloud", true, "admin" );
+    apply();
+    List<RepositoryCleanup.Entry> todo = RepositoryCleanup.pending( layout, wait );
+    assertEquals( 1, todo.size() );
+    assertEquals( "cloud", todo.get( 0 ).plugin() );
+    assertEquals( "/etc/cloud/connections.json", todo.get( 0 ).repositoryPath() );
+    // asked again (a second start before the server got to it): still one
+    assertEquals( todo, RepositoryCleanup.pending( layout, wait ) );
+
+    RepositoryCleanup.done( layout, todo.get( 0 ), wait );
+    assertEquals( List.of(), RepositoryCleanup.pending( layout, wait ) );
+    assertFalse( Files.exists( layout.repositoryCleanup() ) );
+  }
+
+  @Test
+  void anInstallAgainCancelsTheRepositoryCleanup() throws Exception {
+    stage( layout, dir, withRepositoryData( "cloud", "1.0.0" ), "cloud", "1.0.0", Action.INSTALL );
+    apply();
+    new Stager( layout, CLOCK ).stageRemove( "cloud", true, "admin" );
+    apply();
+    stage( layout, dir, withRepositoryData( "cloud", "1.0.0" ), "cloud", "1.0.0", Action.INSTALL );
+    apply();
+    assertEquals( List.of(), RepositoryCleanup.pending( layout, java.time.Duration.ofSeconds( 1 ) ) );
+    assertFalse( Files.exists( layout.repositoryCleanup() ) );
+  }
+
+  @Test
+  void aPdiInstallationHasNoRepository() throws Exception {
+    Path plugins = dir.resolve( "plugins" );
+    Files.createDirectories( plugins );
+    Layout pdi = Layout.pdi( plugins );
+    TestPackages p = withRepositoryData( "cloud", "1.0.0" );
+    p.text( "helix-plugin.json", new String( p.files.get( "helix-plugin.json" ), java.nio.charset.StandardCharsets.UTF_8 )
+      .replace( "\"kind\":\"server\"", "\"kind\":\"pdi\"" ).replace( "\"helix\":\">=1.0.0 <2.0.0\"", "\"kettle\":[\"10.1\"]" ) );
+    p.files.remove( "server/plugin.xml" );
+    p.files.remove( "server/version.txt" );
+    p.text( "pdi/cloud.jar", "jar" );
+    Files.createDirectories( dir.resolve( "pdi-pkgs" ) );
+    stage( pdi, dir.resolve( "pdi-pkgs" ), p, "cloud", "1.0.0", Action.INSTALL );
+    new Applier( pdi, CLOCK ).applyAll();
+    new Stager( pdi, CLOCK ).stageRemove( "cloud", true, "admin" );
+    new Applier( pdi, CLOCK ).applyAll();
+    assertFalse( Files.exists( pdi.repositoryCleanup() ) );
+  }
+
+  @Test
+  void repositoryPathsStayBelowEtc() {
+    assertTrue( RepositoryCleanup.valid( "etc/datasets/secure/vfs-connections.json" ) );
+    for ( String bad : new String[] { "home/admin", "etc", "etc/", "etc/../home", "etc/./x", "etc//x", "/etc/x", "etc\\x", null } ) {
+      assertFalse( RepositoryCleanup.valid( bad ), bad );
+    }
   }
 
   @Test
