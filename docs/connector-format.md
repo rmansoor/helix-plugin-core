@@ -5,6 +5,8 @@ has no good JDBC driver (files in cloud storage, MongoDB, REST APIs) through the
 as ordinary plugin packages ([package-format.md](package-format.md)); their drivers load in a class loader of their own,
 never from `WEB-INF/lib` or `tomcat/lib`. The design is the Confluence page "Connector plugins: design" (epic CWBA-616).
 
+Guides: [administrator guide](connector-admin-guide.md) and [connector author guide](connector-author-guide.md).
+
 ## In the package
 
 A package carries connectors when its manifest lists them in `provides.connectors`. Each one has a folder in the
