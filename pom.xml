@@ -44,8 +44,8 @@
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <!-- the version the Helix server ships, so the library adds no second copy there -->
-    <jackson.version>2.17.2</jackson.version>
+    <!-- the version the Helix server ships, so the library adds no second copy there (2.18.13: CWBA-667/668, CWBA-694) -->
+    <jackson.version>2.18.13</jackson.version>
     <junit.version>5.10.2</junit.version>
     <!-- plugins.yaml (CWBA-566); the version the Helix server ships -->
     <snakeyaml.version>2.2</snakeyaml.version>

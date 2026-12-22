@@ -79,8 +79,10 @@ public final class Stager {
     String who = m.name() + " " + m.version();
     String part = layout.kind().part();
     if ( !pkg.hasPart( part ) ) {
-      throw new PackageRefusedException( Reason.BAD_MANIFEST, who + " has nothing to install "
-        + ( layout.kind() == Layout.Kind.SERVER ? "on a Helix server (no server/ part); it is for PDI"
+      // a library (studio-common) has no part: the plugins that use it carry their own copy (provides.bundles)
+      throw new PackageRefusedException( Reason.BAD_MANIFEST, who + " has nothing to install " + ( m.kind()
+        == Manifest.Kind.LIBRARY ? "(a library: the plugins that use it carry their own copy, so install those)"
+        : layout.kind() == Layout.Kind.SERVER ? "on a Helix server (no server/ part); it is for PDI"
           : "in PDI (no pdi/ part); it is for a Helix server" ) );
     }
     try ( PluginLock lock = PluginLock.acquire( layout, lockWait ) ) {
