@@ -65,8 +65,10 @@ stager.installed();        // manifests of what the manager installed
 List<Applier.Result> results = new Applier(layout, clock).applyAll();   // throws PluginLock.Busy after the wait
 ```
 
-`Stager` checks what the folders tell: installed or not, a change already waiting, the same version, going back only
-to the kept previous version, and installed plugins that need one being removed. The caller checks the signature and
+`Stager` checks what the folders tell: installed or not, a change already waiting, and installed plugins that need one
+being removed. An upgrade must be newer than the installed version: an older version is refused, signed or not, even
+when it is the kept previous version; only `stageRollback` goes back. An upgrade is also refused when the installed
+version's manifest is there but can't be read (a plugin without one, such as a built-in plugin, can be upgraded). The caller checks the signature and
 the requirements first (`stage` takes the `Verified` result as proof). Refusals are `PackageRefusedException`s with the
 same `Refusal` reasons as the rest of the library.
 

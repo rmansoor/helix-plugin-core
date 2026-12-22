@@ -33,8 +33,9 @@ import org.pentaho.helix.plugins.version.Version;
  *
  * <p>The caller checks the signature ({@link SignatureVerifier#verify}, whose result {@link #stage} asks for) and the
  * requirements ({@code Resolver.check} against its own target) first. This class checks what only the folders can
- * tell: whether the plugin is installed, whether a change is already waiting, the version rule for going back, and
- * which installed plugins need one that is being removed.
+ * tell: whether the plugin is installed, whether a change is already waiting, that an upgrade is newer than the
+ * installed version (going back is only {@link #stageRollback}), and which installed plugins need one that is being
+ * removed.
  */
 public final class Stager {
 
@@ -92,17 +93,22 @@ public final class Stager {
         throw new PackageRefusedException( Reason.MISSING_PLUGIN, id + " is not installed; install it instead" );
       }
       if ( action == Action.UPGRADE ) {
-        Optional<Version> current = manifest( layout.installedManifest( id ) ).map( Manifest::version );
+        // fail closed: an installed manifest that can't be read gives no version to compare with
+        Path installedFile = layout.installedManifest( id );
+        Optional<Version> current = manifest( installedFile ).map( Manifest::version );
+        if ( current.isEmpty() && Files.exists( installedFile ) ) {
+          throw new PackageRefusedException( Reason.BAD_MANIFEST, id + " can't be upgraded: the manifest of the "
+            + "installed version (" + layout.relative( installedFile ) + ") can't be read" );
+        }
         if ( current.isPresent() ) {
           int c = m.version().compareTo( current.get() );
           if ( c == 0 ) {
             throw new PackageRefusedException( Reason.CLASH, who + " is already installed" );
           }
-          Optional<Version> previous = manifest( layout.previousManifest( id ) ).map( Manifest::version );
-          if ( c < 0 && ( previous.isEmpty() || !previous.get().equals( m.version() ) ) ) {
+          // never older, not even the kept previous version: only stageRollback goes back
+          if ( c < 0 ) {
             throw new PackageRefusedException( Reason.CLASH, who + " is older than the installed " + current.get()
-              + "; a plugin can only go back to its kept previous version"
-              + previous.map( v -> " (" + v + ")" ).orElse( ", and none is kept" ) );
+              + "; to go back to the kept previous version, roll back instead" );
           }
         }
       }
