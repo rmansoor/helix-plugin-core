@@ -64,6 +64,11 @@ public final class WantedPlan {
     this.steps = List.copyOf( steps );
   }
 
+  /** A plan made of these steps (for example a computed plan after its packages were checked). */
+  public static WantedPlan of( List<Step> steps ) {
+    return new WantedPlan( steps );
+  }
+
   public List<Step> steps() {
     return steps;
   }

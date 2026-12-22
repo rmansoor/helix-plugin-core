@@ -180,6 +180,81 @@ class MainTest {
     assertTrue( stderr.contains( "unknown key 'plugin'" ), stderr );
   }
 
+  /** A signed PDI package whose jar was changed after signing: its SHA256SUMS and signature are the original ones. */
+  Path tamperedPdiPkg( String id, String version, KeyPair signer ) throws Exception {
+    TestPackages p = new TestPackages();
+    p.text( "helix-plugin.json", "{\"manifestVersion\":1,\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"version\":\""
+      + version + "\",\"vendor\":\"Test\",\"kind\":\"pdi\",\"license\":\"plugin.x\","
+      + "\"requires\":{\"kettle\":[\"10.1\"]}}" );
+    p.text( "pdi/" + id + ".jar", "jar " + version );
+    p.text( "sbom.json", "{}" );
+    Signature s = Signature.getInstance( "SHA256withECDSA" );
+    s.initSign( signer.getPrivate() );
+    s.update( p.sumsText().getBytes( StandardCharsets.UTF_8 ) );
+    p.files.put( "SHA256SUMS.sig", Base64.getEncoder().encode( s.sign() ) );
+    p.sums = p.sumsText();
+    p.text( "pdi/" + id + ".jar", "something else" );
+    return write( p, id, version );
+  }
+
+  @Test
+  void pdiPlansAndAppliesAWantedStateFileWithTheChecksOfAnInstall() throws Exception {
+    KeyPair k = key();
+    trust( plugins, "k1", k );
+    kettleCore( "kettle-core-10.1.0.0-1.jar", null );
+    pdiPkg( "good", "1.0.0", "\"10.1\"", k );
+    pdiPkg( "nosig", "1.0.0", "\"10.1\"", null );
+    pdiPkg( "other", "1.0.0", "\"10.1\"", key() ); // signed, but not by a trusted key
+    tamperedPdiPkg( "changed", "1.0.0", k );
+    Path yaml = dir.resolve( "plugins.yaml" );
+    Files.writeString( yaml, "packages: pkgs\nplugins:\n  good: ^1.0.0\n  nosig: ^1.0.0\n  other: ^1.0.0\n"
+      + "  changed: ^1.0.0\n" );
+
+    JsonNode j = json( "--pdi", plugins.toString(), "plan", yaml.toString() );
+    assertEquals( Main.REQUIREMENT, j.path( "exitCode" ).asInt(), j.toString() );
+    assertEquals( "[\"problem changed\",\"install good\",\"problem nosig\",\"problem other\"]", stepsOf( j ) );
+    for ( JsonNode st : j.path( "steps" ) ) {
+      if ( st.path( "kind" ).asText().equals( "problem" ) ) {
+        assertTrue( st.path( "message" ).asText().startsWith( "refused: " ), st.toString() );
+      }
+    }
+    assertFalse( Files.exists( plugins.resolve( Layout.ROOT ).resolve( "pending" ).resolve( "good.json" ) ),
+      "plan changes nothing" );
+
+    j = json( "--pdi", plugins.toString(), "apply", yaml.toString() );
+    assertEquals( Main.REQUIREMENT, j.path( "exitCode" ).asInt(), j.toString() );
+    assertEquals( "jar 1.0.0", Files.readString( plugins.resolve( "good/good.jar" ) ) );
+    assertFalse( Files.exists( plugins.resolve( "nosig" ) ) );
+    assertFalse( Files.exists( plugins.resolve( "other" ) ) );
+    assertFalse( Files.exists( plugins.resolve( "changed" ) ) );
+
+    // allow-unsigned lets an unsigned package through, never a changed one or an untrusted signature
+    allowUnsigned( plugins );
+    j = json( "--pdi", plugins.toString(), "plan", yaml.toString() );
+    assertEquals( "[\"problem changed\",\"keep good\",\"install nosig\",\"problem other\"]", stepsOf( j ) );
+  }
+
+  @Test
+  void pdiApplyOfAWantedStateFileIsRefusedWhileKettleRuns() throws Exception {
+    Path yaml = dir.resolve( "plugins.yaml" );
+    Files.writeString( yaml, "plugins: {}\n" );
+    running = "Carte (pid 42)";
+    assertEquals( Main.SAFETY, run( "--pdi", plugins.toString(), "apply", yaml.toString() ) );
+    running = null;
+    assertEquals( Main.ERROR, run( "--server", system.toString(), "apply", yaml.toString() ) );
+    assertTrue( stderr.contains( "for PDI and Carte machines" ), stderr );
+  }
+
+  @Test
+  void serverPlanRefusesAnUnsignedPackage() throws Exception {
+    serverPkg( "demo", "1.0.0", "" );
+    Path yaml = dir.resolve( "plugins.yaml" );
+    Files.writeString( yaml, "packages: pkgs\nplugins:\n  demo: ^1.0.0\n" );
+    JsonNode j = json( "--server", system.toString(), "plan", yaml.toString() );
+    assertEquals( Main.REQUIREMENT, j.path( "exitCode" ).asInt(), j.toString() );
+    assertEquals( "[\"problem demo\"]", stepsOf( j ) );
+  }
+
   @Test
   void aBundleMadeHereInstallsWithoutThePackagesFolder() throws Exception {
     serverPkg( "demo", "1.0.0", "" );
