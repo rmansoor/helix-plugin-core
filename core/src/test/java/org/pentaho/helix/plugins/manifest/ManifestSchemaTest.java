@@ -2,6 +2,7 @@ package org.pentaho.helix.plugins.manifest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.pentaho.helix.plugins.PackageRefusedException;
 
 /** CWBA-551: the examples are valid manifests, and the schema refuses what the package format forbids. */
 class ManifestSchemaTest {
@@ -50,6 +52,7 @@ class ManifestSchemaTest {
   void examplesAreValid( String name ) throws Exception {
     ObjectNode m = example( name );
     assertEquals( Set.of(), errors( m ), name );
+    assertEquals( name, ManifestReader.read( m ).id(), "the reader accepts what the schema accepts" );
     assertEquals( name, m.get( "id" ).asText(), "an example is named after its plugin id" );
   }
 
@@ -66,6 +69,9 @@ class ManifestSchemaTest {
     ObjectNode m = example( example );
     change.accept( m );
     assertFalse( errors( m ).isEmpty(), "should be refused: " + m );
+    PackageRefusedException e = assertThrows( PackageRefusedException.class, () -> ManifestReader.read( m ),
+      "the reader refuses what the schema refuses: " + m );
+    assertFalse( e.getMessage().isBlank() );
   }
 
   @Test
@@ -124,6 +130,7 @@ class ManifestSchemaTest {
       ObjectNode m = example( "studio-reporting" );
       ( (ObjectNode) m.get( "requires" ) ).put( "helix", range );
       assertTrue( errors( m ).isEmpty(), range );
+      ManifestReader.read( m );
     }
   }
 
@@ -133,7 +140,9 @@ class ManifestSchemaTest {
     ArrayNode libs = (ArrayNode) m.get( "requires" ).get( "libraries" );
     ( (ObjectNode) libs.get( 0 ) ).putArray( "sha256" ).add( "0".repeat( 64 ) );
     assertTrue( errors( m ).isEmpty() );
+    ManifestReader.read( m );
     ( (ObjectNode) libs.get( 0 ) ).putArray( "sha256" ).add( "not-a-checksum" );
     assertFalse( errors( m ).isEmpty() );
+    assertThrows( PackageRefusedException.class, () -> ManifestReader.read( m ) );
   }
 }
