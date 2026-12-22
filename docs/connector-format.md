@@ -67,7 +67,7 @@ connector package bundles a driver.
 - `ConnectorRegistry.load(systemFolder, Options.defaults())` reads `system/<plugin>/connectors/<id>/connector.json` for
   every plugin folder (folders starting with a dot are skipped). A connector that can't be used (a refused
   descriptor, an id that isn't its folder name, no jar for a JDBC driver, the same id in two plugins, a
-  customer-supplied driver until CWBA-623) is left out and listed in `problems()`; the others load.
+  customer-supplied driver that is missing or not accepted) is left out and listed in `problems()`; the others load.
 - Each connector gets its own `ConnectorClassLoader` over its `lib/*.jar`: its own jars first, then only the JDK and
   the packages the server shares on purpose (`SHARED_PACKAGES`, the connector SPI). The driver can't see the server's
   classes or libraries, and the server can't see the driver's.
@@ -80,3 +80,26 @@ connector package bundles a driver.
   garbage-collected.
 
 The server wiring (start-up, the platform's connection pools and type list) is CWBA-619.
+
+## Customer-supplied drivers (CWBA-623)
+
+A connector whose `driver.source` is `customer` takes its driver from
+`pentaho-solutions/system/connector-drivers/<connector-id>/`, outside the signed connector package. The administrator
+puts the jar there or uploads it (the server's upload checks it the same way before it stores it).
+`CustomerDrivers` decides which jars are used:
+
+- The file name must match one of `driver.files`. `*` stands for letters, digits, `.`, `_` and `-`; paths are never
+  accepted.
+- The jar must be one of the accepted builds. Either its SHA-256 is in `driver.accepted.sha256`, or the version in its
+  manifest (`Implementation-Version`, else `Bundle-Version`, else `Specification-Version`, read as up to four numbers)
+  is in `driver.accepted.versions`. The jar is only read for this check: none of its code runs.
+- A jar that is refused gets a reason for the administrator, such as "version 1.9 is not one the connector accepts
+  (>=2.1.0 <3.0.0)".
+
+The connector loads when every pattern in `driver.files` has an accepted jar. Until then it is listed in `waiting()`
+(descriptor, plugin, its drivers folder and what was found) and in `problems()`. The accepted jars join the
+connector's own class loader after its `lib/` jars.
+
+The check runs every time the connectors load. A driver therefore survives a connector upgrade while the new
+descriptor still accepts it; when it no longer does, the connector waits again and says why. The server never
+downloads a driver: `driver.downloadUrl` is only shown to the administrator.
