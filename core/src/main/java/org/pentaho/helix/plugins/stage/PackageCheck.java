@@ -6,7 +6,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import org.pentaho.helix.plugins.PackageRefusedException;
-import org.pentaho.helix.plugins.manifest.Manifest;
 import org.pentaho.helix.plugins.pkg.Limits;
 import org.pentaho.helix.plugins.pkg.PluginPackage;
 import org.pentaho.helix.plugins.resolve.Resolver;
@@ -22,10 +21,15 @@ import org.pentaho.helix.plugins.sign.TrustedKeys;
  */
 public final class PackageCheck {
 
-  /** What a package is checked against, given its manifest (the installed plugins other than itself). */
+  /**
+   * What a package is checked against (the installed plugins other than itself). It is called after the checksums
+   * and the signature are checked and before the requirements, so an installation can run its own checks of the
+   * package there, in that order, by throwing {@link PackageRefusedException} (the server checks the parts and the
+   * action, CWBA-716).
+   */
   @FunctionalInterface
   public interface TargetFor {
-    Resolver.Target target( Manifest plugin ) throws IOException, PackageRefusedException;
+    Resolver.Target target( PluginPackage pkg ) throws IOException, PackageRefusedException;
   }
 
   /** A package that passed every check; close it when done. */
@@ -56,7 +60,7 @@ public final class PackageCheck {
     try {
       SignatureVerifier.Verified verified = SignatureVerifier.verify( pkg, trusted, allowUnsigned );
       List<String> warnings = new ArrayList<>();
-      Resolver.Result res = Resolver.check( pkg.manifest(), targetFor.target( pkg.manifest() ) );
+      Resolver.Result res = Resolver.check( pkg.manifest(), targetFor.target( pkg ) );
       warnings.addAll( res.warnings() );
       if ( !res.ok() ) {
         throw new PackageRefusedException( res.refusals() );

@@ -129,8 +129,8 @@ public final class WantedApply {
   }
 
   private static PackageCheck.TargetFor pdiTarget( String kettleLine, List<Manifest> installed ) {
-    return m -> Resolver.Target.pdi( kettleLine, installed.stream().filter( o -> !o.id().equals( m.id() ) )
-      .toList() );
+    return p -> Resolver.Target.pdi( kettleLine, installed.stream()
+      .filter( o -> !o.id().equals( p.manifest().id() ) ).toList() );
   }
 
   /**
