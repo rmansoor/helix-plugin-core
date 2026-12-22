@@ -9,7 +9,7 @@ What it does, story by story:
 |---|---|---|
 | Plugin package format: the `.hpk` file and its `helix-plugin.json` manifest | CWBA-551 | planned |
 | Read, check and resolve packages: checksums, safe unpacking, requirements, clashes | CWBA-552 | planned |
-| Verify package signatures offline against a list of trusted keys | CWBA-553 | planned |
+| Verify package signatures offline against a list of trusted keys; CI signing action | CWBA-553 | [docs/signing.md](docs/signing.md) |
 | `helix-plugins` command line (offline mode) | CWBA-564 | planned |
 
 Java 17, no dependency on the Pentaho platform or Kettle.

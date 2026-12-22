@@ -55,7 +55,15 @@ jobs:
       - name: No key material in the repository
         run: scripts/check-no-keys.sh
 
+      # CWBA-553: CosignInteropTest signs a package with the real cosign (a key pair it makes for the run) and
+      # checks that the library verifies it offline.
+      - uses: sigstore/cosign-installer@v3
+        with:
+          cosign-release: v2.4.1
+
       - name: Build and test
+        env:
+          HELIX_COSIGN_INTEROP: '1'
         run: .github/scripts/retry-downloads.sh mvn -B -ntp verify
 
       - name: Test results

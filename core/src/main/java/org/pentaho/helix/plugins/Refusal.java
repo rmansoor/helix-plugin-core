@@ -31,7 +31,11 @@ public record Refusal( Reason reason, String message ) {
     /** A plugin it needs is missing or the wrong version. */
     MISSING_PLUGIN( 4 ),
     /** It claims something another installed plugin already provides. */
-    CLASH( 4 );
+    CLASH( 4 ),
+    /** It has no signature, and unsigned packages aren't allowed. */
+    UNSIGNED( 5 ),
+    /** Its signature doesn't check against any trusted key. */
+    SIGNATURE( 5 );
 
     private final int exitCode;
 
