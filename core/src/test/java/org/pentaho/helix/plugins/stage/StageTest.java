@@ -125,14 +125,36 @@ class StageTest {
   }
 
   @Test
-  void goingBackIsAllowedOnlyToTheKeptVersion() throws Exception {
+  void anUpgradeNeverGoesBackNotEvenToTheKeptVersion() throws Exception {
     stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.INSTALL );
     apply();
     stage( layout, dir, server( "demo", "1.1.0" ), "demo", "1.1.0", Action.UPGRADE );
     apply();
-    stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.UPGRADE );
+    assertEquals( "1.0.0", Files.readString( layout.previous( "demo" ).resolve( "version.txt" ) ),
+      "1.0.0 is the kept version" );
+    PackageRefusedException e = assertThrows( PackageRefusedException.class, () -> stage( layout, dir,
+      server( "demo", "1.0.0" ), "demo", "1.0.0", Action.UPGRADE ) );
+    assertEquals( Reason.CLASH, e.refusals().get( 0 ).reason() );
+    assertTrue( e.getMessage().contains( "roll back instead" ), e.getMessage() );
+    assertFalse( Files.exists( layout.action( "demo" ) ) );
+    assertEquals( "1.1.0", Files.readString( system.resolve( "demo/version.txt" ) ) );
+    // going back is a roll back
+    new Stager( layout, CLOCK ).stageRollback( "demo", "admin" );
     apply();
     assertEquals( "1.0.0", Files.readString( system.resolve( "demo/version.txt" ) ) );
+  }
+
+  @Test
+  void anUpgradeIsRefusedWhenTheInstalledManifestCantBeRead() throws Exception {
+    stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.INSTALL );
+    apply();
+    Files.writeString( layout.installedManifest( "demo" ), "{ broken" );
+    assertEquals( Reason.BAD_MANIFEST, refusal( () -> stage( layout, dir, server( "demo", "2.0.0" ), "demo", "2.0.0",
+      Action.UPGRADE ) ) );
+    assertFalse( Files.exists( layout.action( "demo" ) ) );
+    // a plugin the manager did not install (no manifest at all) can still be upgraded
+    Files.createDirectories( system.resolve( "builtin" ) );
+    stage( layout, dir, server( "builtin", "1.0.0" ), "builtin", "1.0.0", Action.UPGRADE );
   }
 
   @Test
