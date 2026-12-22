@@ -140,6 +140,22 @@ class ResolverTest {
   }
 
   @Test
+  void aDevelopmentBuildOfANeededPluginCountsAsItsRelease() throws Exception {
+    Manifest pipelines = example( "studio-pipelines" );
+    for ( String v : List.of( "0.2.0-SNAPSHOT", "0.2.1-SNAPSHOT" ) ) {
+      Manifest common = example( "studio-common", x -> x.put( "version", v ) );
+      Resolver.Target t = new Resolver.Target( Version.parse( "1.0.0" ), "11.1", 21, List.of(), List.of( common ) );
+      assertEquals( List.of(), Resolver.check( pipelines, t ).refusals(), v );
+      Resolver.Target needing = new Resolver.Target( Version.parse( "1.0.0" ), "11.1", 21, List.of(),
+        List.of( example( "studio-common" ), pipelines ) );
+      assertEquals( List.of(), Resolver.check( common, needing ).refusals(), v );
+    }
+    Manifest next = example( "studio-common", x -> x.put( "version", "0.3.0-SNAPSHOT" ) );
+    Resolver.Target t = new Resolver.Target( Version.parse( "1.0.0" ), "11.1", 21, List.of(), List.of( next ) );
+    assertEquals( List.of( Reason.MISSING_PLUGIN ), reasons( Resolver.check( pipelines, t ) ) );
+  }
+
+  @Test
   void refusesAnUpgradeThatBreaksAPluginThatNeedsIt() throws Exception {
     Manifest common1 = example( "studio-common", x -> x.put( "version", "1.0.0" ) );
     Resolver.Target t = new Resolver.Target( Version.parse( "1.0.0" ), "11.1", 21, List.of(),
