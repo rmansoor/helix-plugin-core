@@ -59,3 +59,24 @@ doesn't name, and, on top:
 Only drivers whose licence allows redistribution in a commercial product are bundled. The others are `customer`
 drivers. The list of which is which is part of the design and its open questions; until they are answered, no
 connector package bundles a driver.
+
+## At run time: the connector registry (CWBA-618)
+
+`org.pentaho.helix.plugins.connector.runtime.ConnectorRegistry` loads the installed connectors:
+
+- `ConnectorRegistry.load(systemFolder, Options.defaults())` reads `system/<plugin>/connectors/<id>/connector.json` for
+  every plugin folder (folders starting with a dot are skipped). A connector that can't be used (a refused
+  descriptor, an id that isn't its folder name, no jar for a JDBC driver, the same id in two plugins, a
+  customer-supplied driver until CWBA-623) is left out and listed in `problems()`; the others load.
+- Each connector gets its own `ConnectorClassLoader` over its `lib/*.jar`: its own jars first, then only the JDK and
+  the packages the server shares on purpose (`SHARED_PACKAGES`, the connector SPI). The driver can't see the server's
+  classes or libraries, and the server can't see the driver's.
+- A JDBC connector gets a `DriverShim`, registered with `DriverManager`, which accepts only the connector's URL
+  prefixes, loads the real driver on first use and runs each call with the connector's loader as the thread's context
+  class loader. Callers use `connector(id).connect(url, properties)` (or `DriverManager` with a URL); no
+  `Class.forName`, no driver in `WEB-INF/lib`.
+- `close()` unloads everything: the shims leave `DriverManager`, drivers that registered themselves are deregistered
+  from inside their own loader (`DriverCleanup`), and the loaders are closed. A test checks that the loader can then be
+  garbage-collected.
+
+The server wiring (start-up, the platform's connection pools and type list) is CWBA-619.
