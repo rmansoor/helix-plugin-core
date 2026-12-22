@@ -40,6 +40,8 @@ holds. A PDI installation puts the thin jar and helix-plugin-core in `data-integ
 `plan <plugins.yaml>` shows what it takes to match a wanted-state file (docs/wanted-state.md) and changes nothing:
 exit 0 changes, 2 everything in place, 4 something can't be matched.
 
+`bundle --for plugins.yaml --out bundle.zip` and `install --bundle bundle.zip`: offline bundles, see docs/wanted-state.md.
+
 ## Exit codes
 
 0 done, 1 error (bad arguments, an unanswered question, an apply that failed), 2 nothing to do, 3 restart needed,

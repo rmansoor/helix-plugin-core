@@ -180,6 +180,76 @@ class MainTest {
     assertTrue( stderr.contains( "unknown key 'plugin'" ), stderr );
   }
 
+  @Test
+  void aBundleMadeHereInstallsWithoutThePackagesFolder() throws Exception {
+    serverPkg( "demo", "1.0.0", "" );
+    serverPkg( "demo", "1.1.0", "" );
+    serverPkg( "extra", "2.0.0", "" );
+    Path yaml = dir.resolve( "plugins.yaml" );
+    Files.writeString( yaml, "packages: pkgs\nplugins:\n  demo: 1.0.x\n  extra: ^2.0.0\n" );
+    Path zip = dir.resolve( "bundle.zip" );
+    JsonNode j = json( "bundle", "--for", yaml.toString(), "--out", zip.toString() );
+    assertEquals( Main.DONE, j.path( "exitCode" ).asInt(), j.toString() );
+    try ( java.util.zip.ZipFile z = new java.util.zip.ZipFile( zip.toFile() ) ) {
+      assertTrue( z.getEntry( "packages/demo-1.0.0.hpk" ) != null );
+      assertTrue( z.getEntry( "packages/demo-1.1.0.hpk" ) == null, "only the newest in range" );
+      assertTrue( new String( z.getInputStream( z.getEntry( "plugins.yaml" ) ).readAllBytes(), StandardCharsets.UTF_8 )
+        .startsWith( "packages: packages\n" ) );
+    }
+    try ( var files = Files.list( dir.resolve( "pkgs" ) ) ) {
+      for ( Path f : files.toList() ) {
+        Files.delete( f );
+      }
+    }
+
+    allowUnsigned( system );
+    assertEquals( Main.ERROR, run( "--server", system.toString(), "install", "--bundle", zip.toString() ) );
+    assertTrue( stderr.contains( "--yes" ), stderr );
+    j = json( "--server", system.toString(), "install", "--bundle", zip.toString(), "--yes" );
+    assertEquals( Main.RESTART_NEEDED, j.path( "exitCode" ).asInt(), j.toString() );
+    assertEquals( 2, j.path( "staged" ).size() );
+    assertEquals( Main.DONE, run( "--server", system.toString(), "apply" ) );
+    assertEquals( Main.NOTHING_TO_DO, run( "--server", system.toString(), "install", "--bundle", zip.toString(),
+      "--yes" ) );
+  }
+
+  @Test
+  void aBundleIsRefusedWhenAPackageIsMissingOrTheBundleWasChanged() throws Exception {
+    serverPkg( "demo", "1.0.0", "" );
+    Path yaml = dir.resolve( "plugins.yaml" );
+    Files.writeString( yaml, "packages: pkgs\nplugins:\n  demo: 1.0.x\n  missing: '*'\n" );
+    Path zip = dir.resolve( "bundle.zip" );
+    assertEquals( Main.REQUIREMENT, run( "bundle", "--for", yaml.toString(), "--out", zip.toString() ) );
+    assertFalse( Files.exists( zip ) );
+    assertTrue( stderr.contains( "missing" ), stderr );
+
+    Files.writeString( yaml, "packages: pkgs\nplugins:\n  demo: 1.0.x\n" );
+    assertEquals( Main.DONE, run( "bundle", "--for", yaml.toString(), "--out", zip.toString() ) );
+    allowUnsigned( system );
+    for ( String[] change : new String[][] { { "packages/demo-1.0.0.hpk", "changed" },
+      { "../escape.txt", "x" }, { "packages/other-1.0.0.hpk", "not listed" } } ) {
+      Path bad = dir.resolve( "bad.zip" );
+      try ( java.util.zip.ZipFile in = new java.util.zip.ZipFile( zip.toFile() );
+            java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream( Files.newOutputStream( bad ) ) ) {
+        for ( java.util.zip.ZipEntry e : java.util.Collections.list( in.entries() ) ) {
+          if ( e.getName().equals( change[ 0 ] ) ) {
+            continue;
+          }
+          out.putNextEntry( new java.util.zip.ZipEntry( e.getName() ) );
+          out.write( in.getInputStream( e ).readAllBytes() );
+          out.closeEntry();
+        }
+        out.putNextEntry( new java.util.zip.ZipEntry( change[ 0 ] ) );
+        out.write( change[ 1 ].getBytes( StandardCharsets.UTF_8 ) );
+        out.closeEntry();
+      }
+      assertEquals( Main.SIGNATURE, run( "--server", system.toString(), "install", "--bundle", bad.toString(),
+        "--yes" ), change[ 0 ] );
+      assertFalse( Files.exists( system.resolve( Layout.ROOT ).resolve( "pending/demo.json" ) ) );
+    }
+    assertFalse( Files.exists( dir.resolve( "escape.txt" ) ) );
+  }
+
   static String stepsOf( JsonNode j ) {
     StringBuilder b = new StringBuilder( "[" );
     for ( JsonNode s : j.path( "steps" ) ) {

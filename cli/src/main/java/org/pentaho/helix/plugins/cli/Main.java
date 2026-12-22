@@ -66,6 +66,9 @@ public final class Main {
     "  status                      waiting changes, an unfinished apply, changes that failed",
     "  verify <file.hpk>           check a package without staging it",
     "  install <file.hpk>          stage an install (also: install --file <file.hpk>)",
+    "  install --bundle <b.zip>    stage what an offline bundle's plugins.yaml needs, from the bundle",
+    "  bundle --for <plugins.yaml> --out <b.zip>  collect the packages a plugins.yaml needs, for a site",
+    "                              without internet (needs no installation)",
     "  upgrade <file.hpk>          stage an upgrade to a newer version (to go back, use rollback)",
     "  remove <id> [--remove-data] stage taking a plugin out; its data is kept unless --remove-data",
     "  rollback <id>               stage putting the kept previous version back",
@@ -127,6 +130,9 @@ public final class Main {
     String url;
     String account;
     String tokenFile;
+    String forFile;
+    String out;
+    String bundle;
     boolean allowHttp;
     final List<String> words = new ArrayList<>();
   }
@@ -144,6 +150,9 @@ public final class Main {
         case "--account" -> a.account = value( argv, ++i, s );
         case "--token-file" -> a.tokenFile = value( argv, ++i, s );
         case "--allow-http" -> a.allowHttp = true;
+        case "--for" -> a.forFile = value( argv, ++i, s );
+        case "--out" -> a.out = value( argv, ++i, s );
+        case "--bundle" -> a.bundle = value( argv, ++i, s );
         case "--token" -> throw new IllegalArgumentException( "--token would show the token to other users of this "
           + "computer; use --token-file or " + Online.TOKEN_ENV );
         case "--json" -> a.json = true;
@@ -192,6 +201,16 @@ public final class Main {
     r.json.put( "command", command );
     int code;
     try {
+      if ( command.equals( "bundle" ) ) {
+        code = bundle( r, a );
+        r.json.put( "exitCode", code );
+        r.print( out, err );
+        return code;
+      }
+      if ( a.url != null && a.bundle != null ) {
+        throw new IllegalArgumentException( "install --bundle is offline: copy the bundle to the server and use "
+          + "--server" );
+      }
       if ( a.url != null ) {
         Online.Connection c = Online.connect( a, env );
         Asker ask = new Asker() {
@@ -223,7 +242,7 @@ public final class Main {
         case "plan" -> a.words.size() > 1 ? wantedPlan( inst, r, Path.of( a.words.get( 1 ) ) ) : status( inst, r, true );
         case "status" -> status( inst, r, false );
         case "verify" -> verify( inst, r, file( a ) );
-        case "install" -> stage( inst, r, a, Action.INSTALL );
+        case "install" -> a.bundle != null ? installBundle( inst, r, a ) : stage( inst, r, a, Action.INSTALL );
         case "upgrade" -> stage( inst, r, a, Action.UPGRADE );
         case "remove" -> remove( inst, r, a );
         case "rollback" -> rollback( inst, r, a );
@@ -362,6 +381,18 @@ public final class Main {
 
   /** What a wanted-state file (CWBA-566) would change here; nothing is changed. */
   private int wantedPlan( Installation inst, Report r, Path file ) throws IOException, Refused {
+    WantedPlan plan = planFor( inst, r, file );
+    if ( !plan.problems().isEmpty() ) {
+      return REQUIREMENT;
+    }
+    if ( plan.changes().isEmpty() ) {
+      r.line( "Everything in " + file.getFileName() + " is in place." );
+      return NOTHING_TO_DO;
+    }
+    return DONE;
+  }
+
+  private WantedPlan planFor( Installation inst, Report r, Path file ) throws IOException, Refused {
     WantedState wanted;
     try {
       wanted = WantedState.read( file );
@@ -399,14 +430,78 @@ public final class Main {
           : "  (" + st.message() + ")" ) ) );
       }
     }
-    if ( !plan.problems().isEmpty() ) {
+    return plan;
+  }
+
+  /** {@code bundle --for plugins.yaml --out bundle.zip} (CWBA-567). */
+  private int bundle( Report r, Args a ) throws IOException, Refused {
+    if ( a.forFile == null || a.out == null ) {
+      throw new IllegalArgumentException( "bundle needs --for <plugins.yaml> and --out <bundle.zip>" );
+    }
+    if ( a.url != null || a.server != null || a.pdi != null ) {
+      throw new IllegalArgumentException( "bundle needs no installation; leave out --url, --server and --pdi" );
+    }
+    Path outFile = Path.of( a.out );
+    Bundles.Made made = Bundles.make( Path.of( a.forFile ), outFile, clock, "helix-plugins " + HelixPluginCore.version() );
+    ArrayNode list = r.json.putArray( "packages" );
+    made.packages().forEach( p -> list.addObject().put( "id", p.id() ).put( "version", p.version().toString() ) );
+    if ( !made.problems().isEmpty() ) {
+      made.problems().forEach( x -> r.error( x ) );
+      r.line( "No bundle was written." );
       return REQUIREMENT;
     }
-    if ( plan.changes().isEmpty() ) {
-      r.line( "Everything in " + file.getFileName() + " is in place." );
-      return NOTHING_TO_DO;
-    }
+    made.packages().forEach( p -> r.line( "bundled: " + p.id() + " " + p.version() ) );
+    r.json.put( "bundle", outFile.toAbsolutePath().normalize().toString() );
+    r.line( "Wrote " + outFile + " (" + made.packages().size() + " packages). On the server: helix-plugins --server "
+      + "<pentaho-solutions/system> install --bundle " + outFile.getFileName() );
     return DONE;
+  }
+
+  /** {@code install --bundle bundle.zip}: stages the installs and upgrades the bundle's plugins.yaml needs. */
+  private int installBundle( Installation inst, Report r, Args a ) throws IOException, Refused {
+    Path tmp = Files.createTempDirectory( "helix-bundle-" );
+    try {
+      Path wanted = Bundles.unpack( Path.of( a.bundle ), tmp.toRealPath() );
+      WantedPlan plan = planFor( inst, r, wanted );
+      List<WantedPlan.Step> todo = plan.changes().stream().filter( st -> st.kind() != WantedPlan.Kind.REMOVE )
+        .toList();
+      if ( plan.changes().size() != todo.size() ) {
+        r.warning( "install --bundle only installs and upgrades; remove-others applies through the server's own "
+          + "plugins.yaml" );
+      }
+      if ( todo.isEmpty() ) {
+        r.line( plan.problems().isEmpty() ? "Everything in the bundle is in place." : "Nothing can be staged." );
+        return plan.problems().isEmpty() ? NOTHING_TO_DO : REQUIREMENT;
+      }
+      StringBuilder q = new StringBuilder();
+      todo.forEach( st -> q.append( q.length() == 0 ? "" : ", " ).append( st.kind().json() ).append( ' ' )
+        .append( st.id() ).append( ' ' ).append( st.to() ) );
+      confirm( a, q + " at the next start?" );
+      ArrayNode staged = r.json.putArray( "staged" );
+      int worst = plan.problems().isEmpty() ? RESTART_NEEDED : REQUIREMENT;
+      for ( WantedPlan.Step st : todo ) {
+        try ( PluginPackage pkg = checked( inst, r, st.pkg().toString() ) ) {
+          Stager.Staged s = new Stager( inst.layout, clock ).stage( pkg, r.verified, st.kind() == WantedPlan.Kind.INSTALL
+            ? Action.INSTALL : Action.UPGRADE, who(), "bundle:" + Path.of( a.bundle ).toAbsolutePath().normalize() );
+          staged.addObject().put( "id", s.id() ).put( "version", s.version() ).put( "action", st.kind().json() );
+          r.line( "Staged: " + st.kind().json() + " " + s.id() + " " + s.version() + "." );
+        } catch ( PackageRefusedException e ) {
+          // the others still go ahead; the exit code says the worst
+          for ( Refusal x : e.refusals() ) {
+            r.refusal( x );
+            worst = Math.max( worst, x.reason().exitCode() );
+          }
+        }
+      }
+      if ( staged.size() > 0 ) {
+        r.line( "They apply at the next start (or with apply while nothing runs)." );
+      }
+      return staged.size() == 0 && worst == RESTART_NEEDED ? NOTHING_TO_DO : worst;
+    } finally {
+      try ( Stream<Path> s = Files.walk( tmp ) ) {
+        s.sorted( java.util.Comparator.reverseOrder() ).forEach( p -> p.toFile().delete() );
+      }
+    }
   }
 
   private int pendingInto( Stager stager, Report r ) throws IOException {
