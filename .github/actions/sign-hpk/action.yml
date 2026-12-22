@@ -1,0 +1,39 @@
+name: sign-hpk
+description: >-
+  Signs a Helix plugin package (.hpk) with cosign (decision A5, CWBA-553): signs its SHA256SUMS with a key held in a
+  managed key service and adds the signature to the package as SHA256SUMS.sig, then checks it with the key's public
+  half. No transparency log is used, so servers without internet verify the same way. The caller signs in to the key
+  service first (for example with the cloud's OIDC login action) and passes the key reference from a secret; neither is
+  ever written in a repository.
+
+inputs:
+  package:
+    description: Path of the .hpk to sign (changed in place)
+    required: true
+  key:
+    description: The cosign key reference of the signing key (from a secret)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: sigstore/cosign-installer@v3
+      with:
+        cosign-release: v2.4.1
+    - name: Sign SHA256SUMS and add the signature
+      shell: bash
+      env:
+        HPK: ${{ inputs.package }}
+        KEY: ${{ inputs.key }}
+      run: |
+        set -euo pipefail
+        [ -n "$KEY" ] || { echo "::error::No signing key reference given"; exit 1; }
+        work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+        hpk=$(cd "$(dirname "$HPK")" && pwd)/$(basename "$HPK")
+        unzip -q -o "$hpk" SHA256SUMS -d "$work"
+        if unzip -l "$hpk" SHA256SUMS.sig >/dev/null 2>&1; then echo "::error::$HPK is already signed"; exit 1; fi
+        cosign sign-blob --yes --tlog-upload=false --key "$KEY" --output-signature "$work/SHA256SUMS.sig" "$work/SHA256SUMS"
+        cosign public-key --key "$KEY" > "$work/signing.pub"
+        cosign verify-blob --insecure-ignore-tlog --key "$work/signing.pub" --signature "$work/SHA256SUMS.sig" "$work/SHA256SUMS"
+        (cd "$work" && zip -q "$hpk" SHA256SUMS.sig)
+        echo "Signed $HPK"
