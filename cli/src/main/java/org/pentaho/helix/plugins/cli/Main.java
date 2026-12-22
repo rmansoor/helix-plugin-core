@@ -34,9 +34,10 @@ import org.pentaho.helix.plugins.stage.PluginLock;
 import org.pentaho.helix.plugins.stage.Stager;
 
 /**
- * {@code helix-plugins} and {@code pdi-plugins}, offline mode (CWBA-564, CWDI-360): changes the plugin folders of a
- * Helix server or a PDI installation directly. Changes are staged and applied at the next start, or by {@code apply}
- * while nothing runs from the installation. See docs/command-line.md.
+ * {@code helix-plugins} and {@code pdi-plugins}. Offline mode (CWBA-564, CWDI-360) changes the plugin folders of a
+ * Helix server or a PDI installation directly; changes are staged and applied at the next start, or by {@code apply}
+ * while nothing runs from the installation. Online mode ({@code --url}, CWBA-565, see {@link Online}) stages the same
+ * changes through a running server's Plugin Manager API with a token. See docs/command-line.md.
  */
 public final class Main {
 
@@ -53,6 +54,7 @@ public final class Main {
 
   static final String USAGE = String.join( "\n",
     "usage: helix-plugins --server <pentaho-solutions/system> <command> [options]",
+    "       helix-plugins --url <https://host/pentaho> --account <script account> --token-file <file> <command>",
     "       pdi-plugins [--pdi <data-integration/plugins>] <command> [options]",
     "",
     "commands:",
@@ -68,6 +70,8 @@ public final class Main {
     "  apply                       apply waiting changes now; only while nothing runs from the installation",
     "",
     "options: --json  --yes (no questions)  --kettle-line <9.4|10.1|11.1> (pdi-plugins)",
+    "online:  the token is in --token-file (yours only, like an ssh key) or HELIX_PLUGINS_TOKEN; plain HTTP only",
+    "         to this computer unless --allow-http; apply is offline only",
     "exit codes: 0 done, 1 error, 2 nothing to do, 3 restart needed, 4 requirement not met,",
     "            5 signature or checksum failed, 6 refused by a safety rule" );
 
@@ -82,8 +86,15 @@ public final class Main {
   private final Processes processes;
   private final boolean terminal;
   private final BufferedReader in;
+  private final Map<String, String> env;
 
   Main( PrintStream out, PrintStream err, Clock clock, Processes processes, boolean terminal, BufferedReader in ) {
+    this( out, err, clock, processes, terminal, in, System.getenv() );
+  }
+
+  Main( PrintStream out, PrintStream err, Clock clock, Processes processes, boolean terminal, BufferedReader in,
+        Map<String, String> env ) {
+    this.env = env;
     this.out = out;
     this.err = err;
     this.clock = clock;
@@ -108,6 +119,10 @@ public final class Main {
     boolean yes;
     boolean removeData;
     String file;
+    String url;
+    String account;
+    String tokenFile;
+    boolean allowHttp;
     final List<String> words = new ArrayList<>();
   }
 
@@ -120,6 +135,12 @@ public final class Main {
         case "--pdi" -> a.pdi = value( argv, ++i, s );
         case "--kettle-line" -> a.kettleLine = value( argv, ++i, s );
         case "--file" -> a.file = value( argv, ++i, s );
+        case "--url" -> a.url = value( argv, ++i, s );
+        case "--account" -> a.account = value( argv, ++i, s );
+        case "--token-file" -> a.tokenFile = value( argv, ++i, s );
+        case "--allow-http" -> a.allowHttp = true;
+        case "--token" -> throw new IllegalArgumentException( "--token would show the token to other users of this "
+          + "computer; use --token-file or " + Online.TOKEN_ENV );
         case "--json" -> a.json = true;
         case "--yes", "-y" -> a.yes = true;
         case "--remove-data" -> a.removeData = true;
@@ -166,6 +187,24 @@ public final class Main {
     r.json.put( "command", command );
     int code;
     try {
+      if ( a.url != null ) {
+        Online.Connection c = Online.connect( a, env );
+        Asker ask = new Asker() {
+          @Override
+          public void confirm( String question ) throws Refused, IOException {
+            Main.this.confirm( a, question );
+          }
+
+          @Override
+          public void confirmTyped( String expected, String question ) throws Refused, IOException {
+            Main.this.confirmTyped( a, expected, question );
+          }
+        };
+        code = new Online( c ).run( command, a, r, ask );
+        r.json.put( "exitCode", code );
+        r.print( out, err );
+        return code;
+      }
       if ( ( a.server == null ) == ( a.pdi == null ) ) {
         throw new IllegalArgumentException( "give the installation: --server <pentaho-solutions/system> or "
           + "--pdi <data-integration/plugins>" );
@@ -222,7 +261,14 @@ public final class Main {
     }
   }
 
-  private static String file( Args a ) {
+  /** Questions before a change; online mode asks through the same terminal rules. */
+  interface Asker {
+    void confirm( String question ) throws Refused, IOException;
+
+    void confirmTyped( String expected, String question ) throws Refused, IOException;
+  }
+
+  static String file( Args a ) {
     if ( a.file != null ) {
       return a.file;
     }
@@ -237,7 +283,7 @@ public final class Main {
     return w;
   }
 
-  private static String id( Args a ) {
+  static String id( Args a ) {
     if ( a.words.size() < 2 ) {
       throw new IllegalArgumentException( a.words.get( 0 ) + " needs a plugin id" );
     }
