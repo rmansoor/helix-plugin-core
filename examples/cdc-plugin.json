@@ -1,0 +1,17 @@
+{
+  "manifestVersion": 1,
+  "id": "cdc-plugin",
+  "name": "Change data capture",
+  "version": "0.1.0",
+  "vendor": "Helix",
+  "description": "Reads database changes as rows.",
+  "kind": "pdi",
+  "license": "plugin.cdc",
+  "requires": {
+    "kettle": ["10.1", "11.1"],
+    "java": 17
+  },
+  "provides": {
+    "steps": ["CdcInput"]
+  }
+}

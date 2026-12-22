@@ -1,0 +1,27 @@
+{
+  "manifestVersion": 1,
+  "id": "studio-reporting",
+  "name": "Studio Reporting",
+  "version": "0.1.0",
+  "vendor": "Helix",
+  "description": "The report designer: tables, groups, charts, parameters and scheduled output.",
+  "kind": "server",
+  "license": "helix.studio-reporting",
+  "requires": {
+    "helix": ">=1.0.0 <2.0.0",
+    "java": 17,
+    "libraries": [
+      { "name": "classic-core", "version": ">=11.1.0.0" },
+      { "name": "classic-extensions-olap4j", "version": ">=11.1.0.0" }
+    ]
+  },
+  "provides": {
+    "contentTypes": ["xtable"],
+    "menus": ["startup.studioReporting"],
+    "restPaths": ["/plugin/studio-reporting/api"],
+    "bundles": [{ "id": "studio-common", "version": "0.2.0" }]
+  },
+  "data": [
+    { "root": "system", "path": "studio-secrets", "secret": true }
+  ]
+}

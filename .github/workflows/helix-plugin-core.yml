@@ -56,7 +56,7 @@ jobs:
         run: scripts/check-no-keys.sh
 
       - name: Build and test
-        run: mvn -B -ntp verify
+        run: .github/scripts/retry-downloads.sh mvn -B -ntp verify
 
       - name: Test results
         if: ${{ !cancelled() }}

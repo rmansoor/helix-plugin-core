@@ -1,0 +1,89 @@
+# Helix plugin package format, version 1 (CWBA-551)
+
+One file per plugin version: `<id>-<version>.hpk`, a zip. The Helix server, the `helix-plugins` and `pdi-plugins`
+command lines, the PDI designer and Tray all read the same file.
+
+## Layout
+
+| Entry | Required | What |
+|---|---|---|
+| `helix-plugin.json` | yes | The manifest (below). |
+| `server/` | kind `server`, `both`; may be in `library` | The contents of `pentaho-solutions/system/<id>/`. |
+| `pdi/` | kind `pdi`, `both`; may be in `library` | The contents of the Kettle plugin folder `plugins/<pdi.folder or id>/`. |
+| `SHA256SUMS` | yes | One line per other file in the package except `SHA256SUMS.sig`: `<sha256 hex>  <path>`, sorted by path, `\n` line ends. |
+| `sbom.json` | yes | A CycloneDX software bill of materials for what the package ships. |
+| `SHA256SUMS.sig` | yes (H0.4) | A detached signature over the bytes of `SHA256SUMS`. Because `SHA256SUMS` covers every other file, the signature covers the whole package. Signing is described in CWBA-553. |
+
+Nothing else may be at the top level. Every entry must:
+
+- use forward slashes, with no leading `/`, no drive letter, no `.` or `..` segment and no backslash;
+- be a plain file or a folder (no links, no devices);
+- be listed in `SHA256SUMS` with its checksum (folders aren't listed).
+
+The file name's `<id>` and `<version>` must equal the manifest's. Readers also enforce size limits (the whole
+package, each file and the number of entries) so a package can't fill a disk when unpacked; the limits are settings of
+the reader, not part of the format.
+
+## The manifest, `helix-plugin.json`
+
+The JSON schema is [schema/helix-plugin.schema.json](../schema/helix-plugin.schema.json) (`manifestVersion` 1). A
+reader refuses a manifest whose `manifestVersion` it does not know, and any field the schema doesn't name. Examples
+for each kind are in [examples/](../examples).
+
+| Field | What |
+|---|---|
+| `manifestVersion` | `1`. |
+| `id` | `^[a-z][a-z0-9-]{1,63}$`. It is also the folder name: `system/<id>/` on the server. |
+| `name`, `vendor`, `description` | Shown on the Plugins page. |
+| `version` | Semantic version (`0.1.0`, `1.2.0-rc.1`). |
+| `kind` | `server`, `pdi`, `both` (a server part and a PDI part) or `library` (shared code). |
+| `license` | The license id that unlocks the plugin (`helix.studio-reporting`, `plugin.cdc`) or `none`. |
+| `requires.helix` | Helix versions it runs on, a range. Required for `server` and `both`. |
+| `requires.kettle` | Kettle lines its PDI part is built for (`["10.1", "11.1"]`). Required for `pdi` and `both`. |
+| `requires.java` | Lowest Java feature version. |
+| `requires.libraries` | Server libraries it needs, checked against the server's `provides.json` (CWBA-554): `name`, a `version` range and optionally the `sha256` of accepted builds (the patched libraries keep one SNAPSHOT version, so the version alone can't tell a patched jar from a stock one). |
+| `requires.plugins` | Other plugins that must be installed: `id` and a `version` range. |
+| `provides` | `contentTypes`, `menus`, `adminTabs`, `restPaths`, `steps`, `jobEntries`: what it adds, so the manager can refuse two plugins that claim the same thing. `bundles`: libraries it carries its own copy of (`studio-common`), so the manager can warn when installed plugins carry different versions. |
+| `permissions` | Platform permissions it adds: `id`, `name`, `defaultRoles`. |
+| `settings` | Files in its own folder that hold an administrator's settings. They are carried over on upgrade and roll back. |
+| `data` | Folders that hold user data or secrets (`root`: `system`, `plugin` or `kettle-home`; `path`; `secret`). Removing the plugin never deletes them unless "Remove data too" is chosen. |
+| `pdi.folder` | Folder name under the Kettle plugins folder, when it isn't the id. |
+| `safety` | `sign-in`: the plugin takes part in signing in, so it is disabled, removed or upgraded only after a local administrator sign-in without it is shown to work (CWBA-562). |
+
+### Version ranges
+
+Space-separated comparators that must all hold: `>=1.0.0 <2.0.0`, `^0.2.0` (same major; for `0.x`, same minor),
+`~1.2.0` (same minor), `1.2.3` or `=1.2.3`, and `*`. Versions with four parts (`11.1.0.0`, the platform's numbering)
+are allowed in ranges for `requires.libraries`.
+
+### What `menus` lists
+
+Only ids the plugin owns. Some overlay ids are shared on purpose: every Studio plugin adds to the overlay `launch`.
+Shared ids are left out, or every such plugin would clash with the others.
+
+## Today's plugins, described
+
+Checked against the plugins as installed on a Helix server and in their repositories (2026-12-21). The ids are the
+`system/` folder names they have today, so no plugin is renamed by the move to packages.
+
+| Plugin | Kind | requires | provides | settings / data |
+|---|---|---|---|---|
+| studio-reporting | server | helix; classic-core, classic-extensions-olap4j | content type `xtable`; bundles studio-common | data `system/studio-secrets` (secret) |
+| analytics-studio | server | helix; mondrian (to confirm in CWBA-569) | content type `xview`; bundles studio-common | data `system/studio-secrets` (secret) |
+| studio-dashboards | server | helix | content type `xboard`; bundles studio-common | settings `settings.xml`; data `system/studio-dashboards-settings` |
+| studio-models | server | helix; pentaho-metadata, mondrian (to confirm in CWBA-569) | menus; bundles studio-common | data `system/studio-secrets` (secret) |
+| studio-pipelines | both | helix; kettle 11.1; plugin studio-common | content types `ktr`, `kjb` | data `system/studio-secrets` (secret) |
+| studio-common | library | helix | (bundled by the five above) | |
+| helix-sso | server, `safety: sign-in` | helix | admin tab `sso`, REST `/plugin/helix-sso/api` | settings `sso.properties` |
+| helix-tray | both (Carte worker plugin) | helix; kettle 10.1, 11.1 | admin tab `tray` | settings `tray.properties` |
+| cdc-plugin | pdi | kettle line(s) | step `CdcInput` | |
+| parquet-plugin | pdi | kettle line(s) | its steps | |
+| data-masking-plugin | pdi | kettle line(s) | its steps | |
+| data-profiling-plugin | pdi | kettle line(s) | its steps | |
+| data-quality-plugin | pdi | kettle line(s) | its steps | |
+| rest-api-plugin | pdi | kettle line(s) | its steps | |
+| secrets-manager-plugin | pdi | kettle line(s) | its steps | data in `kettle-home` if it keeps a local store |
+
+The PDI plugins get one package per Kettle line where their jars differ (CWDI-359); their step ids are filled in when
+each repository writes its manifest. Each plugin's `license` is its entitlement id (the PDI plugins already use
+`plugin.<name>`, for example `plugin.cdc`).

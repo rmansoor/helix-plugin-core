@@ -1,0 +1,14 @@
+{
+  "manifestVersion": 1,
+  "id": "studio-common",
+  "name": "Studio common library",
+  "version": "0.2.0",
+  "vendor": "Helix",
+  "description": "Shared Studio code. The Studio plugins carry their own copy; this package records the version a server is meant to have.",
+  "kind": "library",
+  "license": "none",
+  "requires": {
+    "helix": ">=1.0.0 <2.0.0",
+    "java": 17
+  }
+}

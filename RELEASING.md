@@ -15,7 +15,7 @@ snapshot (`0.1.0-SNAPSHOT`); only a release commit, tagged `vX.Y.Z`, carries a p
 
 ```
 scripts/version.sh                    # 0.1.0-SNAPSHOT
-scripts/version.sh set 1.0.0-SNAPSHOT # e.g. after merging a breaking change: VERSION and the pom and package.json
+scripts/version.sh set 1.0.0-SNAPSHOT # e.g. after merging a breaking change: VERSION and both poms
 scripts/version.sh check              # what CI runs
 scripts/version.sh next minor         # 0.2.0-SNAPSHOT
 ```
@@ -31,6 +31,8 @@ scripts/version.sh next minor         # 0.2.0-SNAPSHOT
 Every build attaches a short `build-info.md`: the commit and the Java version.
 
 ## Cutting a release
+
+**On hold:** no release is cut until the user says go (2026-12-16 decision for all plugin repositories).
 
 1. Merge what goes in, and make sure `main` is green.
 2. **Actions › release › Run workflow** on `main`:

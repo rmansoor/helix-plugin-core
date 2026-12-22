@@ -15,6 +15,14 @@
 
   <dependencies>
     <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.networknt</groupId>
+      <artifactId>json-schema-validator</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
     </dependency>
@@ -22,6 +30,22 @@
 
   <build>
     <finalName>helix-plugin-core</finalName>
+    <!-- the manifest schema ships inside the jar, next to the code that reads manifests -->
+    <resources>
+      <resource>
+        <directory>${project.basedir}/../schema</directory>
+        <targetPath>org/pentaho/helix/plugins/schema</targetPath>
+      </resource>
+    </resources>
+    <testResources>
+      <testResource>
+        <directory>${project.basedir}/../examples</directory>
+        <targetPath>examples</targetPath>
+      </testResource>
+      <testResource>
+        <directory>${project.basedir}/src/test/resources</directory>
+      </testResource>
+    </testResources>
     <plugins>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
