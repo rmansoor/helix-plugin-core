@@ -83,7 +83,8 @@ starts.
   be rolled back too.
   - Its data folders are kept unless you tick "Remove data too" and type the plugin id.
   - It is refused while another installed plugin needs it.
-  - For a connector plugin, it is refused while a saved connection uses its connectors.
+  - For a connector plugin, it is refused while a saved connection uses its connectors. Connector plugins have their own
+    [administrator guide](https://github.com/rmansoor/helix-plugin-core/blob/main/docs/connector-admin-guide.md).
 - **Waiting changes:** a banner lists what the next start will do. Each waiting change can be cancelled.
 
 After a restart, each plugin the start put in place is checked: did it load? One that didn't is marked Failed, and

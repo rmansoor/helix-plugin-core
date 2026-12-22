@@ -18,6 +18,10 @@ Guides (CWBA-592): [administrator guide](docs/admin-guide.md) (install, upgrade,
 the Plugins page, the command line, plugins.yaml and bundles; every command and exit code) and
 [plugin-author guide](docs/plugin-author-guide.md) (writing a manifest, building and signing a package).
 
+Connector plugins (CWBA-634): [administrator guide](docs/connector-admin-guide.md)
+([Deutsch](docs/connector-admin-guide.de.md)) (install connectors, make connections, supply drivers, secrets) and
+[connector author guide](docs/connector-author-guide.md) (descriptor, class loader rules, SPI, licences, conformance kit).
+
 Java 17, no dependency on the Pentaho platform or Kettle. Each push to `main` publishes the SNAPSHOT to this repository's GitHub Packages registry (`org.pentaho.helix:helix-plugin-core`).
 
 ## Build
