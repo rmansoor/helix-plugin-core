@@ -1,0 +1,64 @@
+# The `helix-plugins` and `pdi-plugins` command line, offline mode (CWBA-564, CWDI-360)
+
+One tool for a Helix server and a PDI installation. It works on the installation's folders, so the server or PDI can
+be stopped, and it needs no network. Changes are staged and applied at the next start (docs/staging.md), or with
+`apply` while nothing runs from the installation. Online mode (a running server, service-account tokens) is CWBA-565.
+
+```
+helix-plugins --server <pentaho-solutions/system> <command> [options]
+pdi-plugins   [--pdi <data-integration/plugins>]   <command> [options]
+```
+
+`pdi-plugins` is `helix-plugins --pdi`. Without `--pdi` it uses `$PDI_HOME/plugins`, or `./plugins` when run from
+`data-integration`. The build makes `cli/target/helix-plugins-<version>.zip`, with `bin/helix-plugins`,
+`bin/pdi-plugins` (and `.cmd` for Windows) and `lib/helix-plugins.jar`. It needs Java 17 or later (`JAVA_HOME`, else
+`java` on the PATH). Putting it into the server and PDI zips is part of the server and pdi-build work.
+
+## Commands
+
+| Command | What | Exit code |
+|---|---|---|
+| `list` | the plugin folders, with id and version for those the manager installed, and waiting changes | 0 |
+| `status` | waiting changes, an apply cut off by a crash, changes that failed | 0, or 2 when nothing is waiting |
+| `plan` | what the next start will apply | 0, or 2 |
+| `verify <file.hpk>` | checks a package as `install` would: checksums, signature, requirements, the right part | 0, 4, 5 |
+| `install <file.hpk>` (or `--file`) | stages an install | 3 |
+| `upgrade <file.hpk>` | stages an upgrade to a newer version; an older one is refused (use `rollback`) | 3 |
+| `remove <id> [--remove-data]` | stages taking a plugin out; its data folders are kept unless `--remove-data` | 3 |
+| `rollback <id>` | stages putting the kept previous version back | 3 |
+| `cancel <id>` | drops a waiting change | 0, or 2 |
+| `apply` | applies waiting changes now; refused (6) while a process runs from the installation | 0, 1 if one failed, 2 |
+
+`install <id>@<version>` needs the catalog and is refused offline.
+
+## Exit codes
+
+0 done, 1 error (bad arguments, an unanswered question, an apply that failed), 2 nothing to do, 3 restart needed,
+4 requirement not met, 5 signature or checksum failed, 6 refused by a safety rule. Codes 4 and 5 come from
+`Refusal.Reason.exitCode()`, so the command line and the server give the same reason for the same package.
+
+## Options
+
+- `--json`: one JSON object on standard output: `command`, `installation`, `kind`, what the command found (`plugins`,
+  `pending`, `results`, `id`, `version`, `sha256`, `signedBy`), `warnings`, `refusals` (`reason`, `message`),
+  `error`, `exitCode`.
+- `--yes`: no questions. Without a terminal (or with `--json`), `remove`, `rollback`, `install` and `upgrade` need
+  `--yes`. They ask nothing and change nothing otherwise. With `--remove-data` on a terminal, the plugin id must be typed.
+- `--kettle-line <X.Y>` (PDI): the Kettle line, when it can't be read from `lib/kettle-core-*.jar`. It is read from the
+  jar's `Implementation-Upstream` (the crosswalk builds: `kettle-core-2.1.0.jar` is 10.1), else from the jar name
+  (`kettle-core-9.4.0.0-343.jar` is 9.4).
+
+## What it checks
+
+- **Signature**: against `.plugin-manager/trusted-keys.json` of the installation, the same file the server reads.
+  An unsigned package is accepted only when `.plugin-manager/plugin-manager.properties` has `allow-unsigned=true`
+  (development). No option can change either.
+- **Requirements** (`Resolver`): on a server, against `.plugin-manager/provides.json` (CWBA-554). A server without
+  that file refuses installs and upgrades (exit 4), because the Helix version and the server libraries can't be
+  checked. In PDI, against the Kettle line. Both are checked against the other plugins the manager installed.
+- **Safety rules** (exit 6): a plugin that takes part in signing in (`safety: sign-in`, helix-sso) is not upgraded,
+  removed or rolled back offline. That needs the Plugins page of a running server, after a local administrator
+  sign-in without it is shown to work (CWBA-562). `apply` is refused while a process whose command line names the
+  installation folder runs: Tomcat for the server, Spoon, Pan, Kitchen or Carte for PDI. Processes of other users
+  may hide their command line, so this guards against mistakes; it is not a guarantee.
+- **Who**: changes are recorded as `os:<user name>`.

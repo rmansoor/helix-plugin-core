@@ -1,0 +1,568 @@
+package org.pentaho.helix.plugins.cli;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
+import org.pentaho.helix.plugins.HelixPluginCore;
+import org.pentaho.helix.plugins.PackageRefusedException;
+import org.pentaho.helix.plugins.Refusal;
+import org.pentaho.helix.plugins.manifest.Manifest;
+import org.pentaho.helix.plugins.pkg.Limits;
+import org.pentaho.helix.plugins.pkg.PluginPackage;
+import org.pentaho.helix.plugins.resolve.Resolver;
+import org.pentaho.helix.plugins.sign.SignatureVerifier;
+import org.pentaho.helix.plugins.stage.Action;
+import org.pentaho.helix.plugins.stage.Applier;
+import org.pentaho.helix.plugins.stage.Layout;
+import org.pentaho.helix.plugins.stage.PluginLock;
+import org.pentaho.helix.plugins.stage.Stager;
+
+/**
+ * {@code helix-plugins} and {@code pdi-plugins}, offline mode (CWBA-564, CWDI-360): changes the plugin folders of a
+ * Helix server or a PDI installation directly. Changes are staged and applied at the next start, or by {@code apply}
+ * while nothing runs from the installation. See docs/command-line.md.
+ */
+public final class Main {
+
+  /** Exit codes (also in docs/command-line.md). 4 and 5 come from {@link Refusal.Reason#exitCode()}. */
+  static final int DONE = 0;
+  static final int ERROR = 1;
+  static final int NOTHING_TO_DO = 2;
+  static final int RESTART_NEEDED = 3;
+  static final int REQUIREMENT = 4;
+  static final int SIGNATURE = 5;
+  static final int SAFETY = 6;
+
+  private static final ObjectMapper JSON = new ObjectMapper();
+
+  static final String USAGE = String.join( "\n",
+    "usage: helix-plugins --server <pentaho-solutions/system> <command> [options]",
+    "       pdi-plugins [--pdi <data-integration/plugins>] <command> [options]",
+    "",
+    "commands:",
+    "  list                        installed plugins and waiting changes",
+    "  status                      waiting changes, an unfinished apply, changes that failed",
+    "  verify <file.hpk>           check a package without staging it",
+    "  install <file.hpk>          stage an install (also: install --file <file.hpk>)",
+    "  upgrade <file.hpk>          stage an upgrade to a newer version (to go back, use rollback)",
+    "  remove <id> [--remove-data] stage taking a plugin out; its data is kept unless --remove-data",
+    "  rollback <id>               stage putting the kept previous version back",
+    "  cancel <id>                 drop a waiting change",
+    "  plan                        show what the next start will apply",
+    "  apply                       apply waiting changes now; only while nothing runs from the installation",
+    "",
+    "options: --json  --yes (no questions)  --kettle-line <9.4|10.1|11.1> (pdi-plugins)",
+    "exit codes: 0 done, 1 error, 2 nothing to do, 3 restart needed, 4 requirement not met,",
+    "            5 signature or checksum failed, 6 refused by a safety rule" );
+
+  /** Tells whether a process runs from a folder; replaced in tests. */
+  interface Processes {
+    Optional<String> runningFrom( Path home );
+  }
+
+  private final PrintStream out;
+  private final PrintStream err;
+  private final Clock clock;
+  private final Processes processes;
+  private final boolean terminal;
+  private final BufferedReader in;
+
+  Main( PrintStream out, PrintStream err, Clock clock, Processes processes, boolean terminal, BufferedReader in ) {
+    this.out = out;
+    this.err = err;
+    this.clock = clock;
+    this.processes = processes;
+    this.terminal = terminal;
+    this.in = in;
+  }
+
+  public static void main( String[] args ) {
+    Main m = new Main( System.out, System.err, Clock.systemUTC(), Main::runningFrom, System.console() != null,
+      new BufferedReader( new InputStreamReader( System.in, StandardCharsets.UTF_8 ) ) );
+    System.exit( m.run( args ) );
+  }
+
+  // ---- arguments ----
+
+  static final class Args {
+    String server;
+    String pdi;
+    String kettleLine;
+    boolean json;
+    boolean yes;
+    boolean removeData;
+    String file;
+    final List<String> words = new ArrayList<>();
+  }
+
+  static Args parse( String[] argv ) {
+    Args a = new Args();
+    for ( int i = 0; i < argv.length; i++ ) {
+      String s = argv[ i ];
+      switch ( s ) {
+        case "--server" -> a.server = value( argv, ++i, s );
+        case "--pdi" -> a.pdi = value( argv, ++i, s );
+        case "--kettle-line" -> a.kettleLine = value( argv, ++i, s );
+        case "--file" -> a.file = value( argv, ++i, s );
+        case "--json" -> a.json = true;
+        case "--yes", "-y" -> a.yes = true;
+        case "--remove-data" -> a.removeData = true;
+        case "--help", "-h" -> a.words.add( 0, "help" );
+        default -> {
+          if ( s.startsWith( "--" ) ) {
+            throw new IllegalArgumentException( "unknown option " + s );
+          }
+          a.words.add( s );
+        }
+      }
+    }
+    if ( a.kettleLine != null && !a.kettleLine.matches( "\\d+\\.\\d+" ) ) {
+      throw new IllegalArgumentException( "--kettle-line takes a line such as 10.1" );
+    }
+    return a;
+  }
+
+  private static String value( String[] argv, int i, String option ) {
+    if ( i >= argv.length || argv[ i ].startsWith( "--" ) ) {
+      throw new IllegalArgumentException( option + " needs a value" );
+    }
+    return argv[ i ];
+  }
+
+  // ---- running ----
+
+  /** Runs one command and returns the exit code. */
+  int run( String[] argv ) {
+    Args a;
+    try {
+      a = parse( argv );
+    } catch ( IllegalArgumentException e ) {
+      err.println( e.getMessage() );
+      err.println( USAGE );
+      return ERROR;
+    }
+    Report r = new Report( a.json );
+    if ( a.words.isEmpty() || a.words.get( 0 ).equals( "help" ) ) {
+      out.println( USAGE );
+      return a.words.isEmpty() ? ERROR : DONE;
+    }
+    String command = a.words.get( 0 );
+    r.json.put( "command", command );
+    int code;
+    try {
+      if ( ( a.server == null ) == ( a.pdi == null ) ) {
+        throw new IllegalArgumentException( "give the installation: --server <pentaho-solutions/system> or "
+          + "--pdi <data-integration/plugins>" );
+      }
+      Installation inst = a.server != null ? Installation.server( Path.of( a.server ) )
+        : Installation.pdi( Path.of( a.pdi ), a.kettleLine );
+      r.json.put( "installation", inst.layout.base().toString() );
+      r.json.put( "kind", inst.isPdi() ? "pdi" : "server" );
+      code = switch ( command ) {
+        case "list" -> list( inst, r );
+        case "status", "plan" -> status( inst, r, command.equals( "plan" ) );
+        case "verify" -> verify( inst, r, file( a ) );
+        case "install" -> stage( inst, r, a, Action.INSTALL );
+        case "upgrade" -> stage( inst, r, a, Action.UPGRADE );
+        case "remove" -> remove( inst, r, a );
+        case "rollback" -> rollback( inst, r, a );
+        case "cancel" -> cancel( inst, r, id( a ) );
+        case "apply" -> apply( inst, r );
+        default -> throw new IllegalArgumentException( "unknown command " + command );
+      };
+    } catch ( PackageRefusedException e ) {
+      for ( Refusal x : e.refusals() ) {
+        r.refusal( x );
+      }
+      code = e.refusals().stream().mapToInt( x -> x.reason().exitCode() ).max().orElse( REQUIREMENT );
+    } catch ( Refused e ) {
+      r.error( e.getMessage() );
+      code = e.code;
+    } catch ( IllegalArgumentException e ) {
+      r.error( e.getMessage() );
+      if ( !a.json ) {
+        err.println( USAGE );
+      }
+      code = ERROR;
+    } catch ( PluginLock.Busy e ) {
+      r.error( e.getMessage() );
+      code = ERROR;
+    } catch ( IOException | RuntimeException e ) {
+      r.error( e.getMessage() == null ? e.toString() : e.getMessage() );
+      code = ERROR;
+    }
+    r.json.put( "exitCode", code );
+    r.print( out, err );
+    return code;
+  }
+
+  /** A refusal that is not about the package: safety rules, a missing answer. */
+  static final class Refused extends Exception {
+    final int code;
+
+    Refused( int code, String message ) {
+      super( message );
+      this.code = code;
+    }
+  }
+
+  private static String file( Args a ) {
+    if ( a.file != null ) {
+      return a.file;
+    }
+    if ( a.words.size() < 2 ) {
+      throw new IllegalArgumentException( a.words.get( 0 ) + " needs a package file" );
+    }
+    String w = a.words.get( 1 );
+    if ( w.contains( "@" ) && !w.endsWith( ".hpk" ) ) {
+      throw new IllegalArgumentException( w + ": installing by id and version needs the catalog (online mode); "
+        + "offline, give the .hpk file" );
+    }
+    return w;
+  }
+
+  private static String id( Args a ) {
+    if ( a.words.size() < 2 ) {
+      throw new IllegalArgumentException( a.words.get( 0 ) + " needs a plugin id" );
+    }
+    return a.words.get( 1 );
+  }
+
+  private static String who() {
+    return "os:" + System.getProperty( "user.name", "unknown" );
+  }
+
+  // ---- commands ----
+
+  private int list( Installation inst, Report r ) throws IOException {
+    Stager stager = new Stager( inst.layout, clock );
+    Map<String, Manifest> byFolder = new LinkedHashMap<>();
+    for ( Manifest m : stager.installed() ) {
+      byFolder.put( inst.layout.folderName( m ), m );
+    }
+    ArrayNode plugins = r.json.putArray( "plugins" );
+    List<Path> folders = new ArrayList<>();
+    try ( Stream<Path> s = Files.list( inst.layout.base() ) ) {
+      s.filter( p -> Files.isDirectory( p, LinkOption.NOFOLLOW_LINKS ) )
+        .filter( p -> !p.getFileName().toString().startsWith( "." ) ).sorted().forEach( folders::add );
+    }
+    for ( Path f : folders ) {
+      String name = f.getFileName().toString();
+      Manifest m = byFolder.get( name );
+      ObjectNode p = plugins.addObject();
+      p.put( "folder", name );
+      if ( m != null ) {
+        p.put( "id", m.id() );
+        p.put( "name", m.name() );
+        p.put( "version", m.version().toString() );
+        p.put( "managed", true );
+        r.line( String.format( "%-32s %-12s %s", m.id(), m.version(), m.name() ) );
+      } else {
+        p.put( "managed", false );
+        r.line( String.format( "%-32s %-12s %s", name, "-", "(not installed by the Plugin Manager)" ) );
+      }
+    }
+    pendingInto( stager, r );
+    return DONE;
+  }
+
+  private int status( Installation inst, Report r, boolean planOnly ) throws IOException {
+    Stager stager = new Stager( inst.layout, clock );
+    int waiting = pendingInto( stager, r );
+    boolean unfinished = Files.exists( inst.layout.journal() );
+    r.json.put( "unfinishedApply", unfinished );
+    if ( unfinished ) {
+      r.line( "An apply was cut off; the next start (or apply) finishes it." );
+    }
+    if ( !planOnly ) {
+      ArrayNode failed = r.json.putArray( "failed" );
+      if ( Files.isDirectory( inst.layout.failed() ) ) {
+        try ( Stream<Path> s = Files.list( inst.layout.failed() ) ) {
+          s.sorted().forEach( p -> {
+            failed.add( p.getFileName().toString() );
+            r.line( "failed: " + p.getFileName() + " (kept in " + p + ")" );
+          } );
+        }
+      }
+    }
+    if ( waiting == 0 && !unfinished ) {
+      r.line( "Nothing waiting for the next start." );
+      return NOTHING_TO_DO;
+    }
+    return DONE;
+  }
+
+  private int pendingInto( Stager stager, Report r ) throws IOException {
+    ArrayNode pending = r.json.putArray( "pending" );
+    List<Stager.Change> changes = stager.pending();
+    for ( Stager.Change c : changes ) {
+      ObjectNode p = pending.addObject();
+      p.put( "id", c.id() );
+      p.put( "action", c.action().json() );
+      p.put( "version", c.version() );
+      p.put( "stagedBy", c.stagedBy() );
+      p.put( "stagedAt", c.stagedAt() );
+      r.line( "waiting: " + c.action().json() + " " + c.id() + ( c.version() == null ? "" : " " + c.version() )
+        + " (by " + c.stagedBy() + ", " + c.stagedAt() + ")" );
+    }
+    return changes.size();
+  }
+
+  /** Opens, verifies and resolves a package; the caller closes it. */
+  private PluginPackage checked( Installation inst, Report r, String file ) throws IOException,
+    PackageRefusedException {
+    Path f = Path.of( file );
+    if ( !Files.isRegularFile( f ) ) {
+      throw new IOException( file + " is not a file" );
+    }
+    PluginPackage pkg = PluginPackage.open( f, f.getFileName().toString(), Limits.DEFAULT );
+    try {
+      SignatureVerifier.Verified v = SignatureVerifier.verify( pkg, inst.trustedKeys(), inst.allowUnsigned() );
+      Manifest m = pkg.manifest();
+      r.json.put( "id", m.id() );
+      r.json.put( "version", m.version().toString() );
+      r.json.put( "sha256", pkg.sha256() );
+      r.json.put( "signedBy", v.keyId().orElse( null ) );
+      if ( !v.signed() ) {
+        r.warning( "The package is not signed; it is accepted only because allow-unsigned is set in "
+          + Installation.SETTINGS + "." );
+      }
+      List<String> warnings = new ArrayList<>();
+      List<Manifest> others = new ArrayList<>();
+      for ( Manifest o : new Stager( inst.layout, clock ).installed() ) {
+        if ( !o.id().equals( m.id() ) ) {
+          others.add( o );
+        }
+      }
+      Resolver.Result res = Resolver.check( m, inst.target( others, warnings ) );
+      warnings.addAll( res.warnings() );
+      warnings.forEach( r::warning );
+      if ( !res.ok() ) {
+        throw new PackageRefusedException( res.refusals() );
+      }
+      r.verified = v;
+      return pkg;
+    } catch ( PackageRefusedException | IOException | RuntimeException e ) {
+      pkg.close();
+      throw e;
+    }
+  }
+
+  private int verify( Installation inst, Report r, String file ) throws IOException, PackageRefusedException {
+    try ( PluginPackage pkg = checked( inst, r, file ) ) {
+      String part = inst.layout.kind().part();
+      if ( !pkg.hasPart( part ) ) {
+        throw new PackageRefusedException( Refusal.Reason.BAD_MANIFEST, pkg.manifest().name()
+          + " has no " + part + "/ part, so it can't be installed here" );
+      }
+      r.line( pkg.manifest().id() + " " + pkg.manifest().version() + " can be installed here"
+        + r.verified.keyId().map( k -> " (signed by " + k + ")" ).orElse( " (unsigned)" ) );
+      return DONE;
+    }
+  }
+
+  private int stage( Installation inst, Report r, Args a, Action action ) throws IOException,
+    PackageRefusedException, Refused {
+    try ( PluginPackage pkg = checked( inst, r, file( a ) ) ) {
+      Manifest m = pkg.manifest();
+      Optional<Manifest> current = new Stager( inst.layout, clock ).installed( m.id() );
+      if ( action == Action.UPGRADE && m.takesPartInSignIn() ) {
+        throw signInRule( m.id(), "upgraded" );
+      }
+      String change = current.map( c -> c.version() + " -> " + m.version() ).orElse( "new, " + m.version() );
+      confirm( a, action.json() + " " + m.id() + " (" + change + ") at the next start?" );
+      Stager.Staged s = new Stager( inst.layout, clock ).stage( pkg, r.verified, action, who(), "file:"
+        + Path.of( file( a ) ).toAbsolutePath().normalize() );
+      r.json.put( "staged", action.json() );
+      r.line( "Staged: " + action.json() + " " + s.id() + " " + s.version() + ". It applies at the next start"
+        + " (or with apply while nothing runs)." );
+      return RESTART_NEEDED;
+    }
+  }
+
+  private int remove( Installation inst, Report r, Args a ) throws IOException, PackageRefusedException, Refused {
+    String id = id( a );
+    Optional<Manifest> m = new Stager( inst.layout, clock ).installed( id );
+    if ( m.isPresent() && m.get().takesPartInSignIn() ) {
+      throw signInRule( id, "removed" );
+    }
+    if ( a.removeData ) {
+      List<String> data = new ArrayList<>();
+      m.ifPresent( x -> x.data().forEach( d -> data.add( d.root() + ":" + d.path() ) ) );
+      r.line( "Remove data too: " + ( data.isEmpty() ? "(no data folders named)" : String.join( ", ", data ) ) );
+      confirmTyped( a, id, "Type the plugin id (" + id + ") to remove it with its data:" );
+    } else {
+      confirm( a, "remove " + id + " at the next start? Its data folders are kept." );
+    }
+    new Stager( inst.layout, clock ).stageRemove( id, a.removeData, who() );
+    r.json.put( "staged", "remove" );
+    r.line( "Staged: remove " + id + ( a.removeData ? " with its data" : "" ) + ". It applies at the next start." );
+    return RESTART_NEEDED;
+  }
+
+  private int rollback( Installation inst, Report r, Args a ) throws IOException, PackageRefusedException, Refused {
+    String id = id( a );
+    Optional<Manifest> m = new Stager( inst.layout, clock ).installed( id );
+    if ( m.isPresent() && m.get().takesPartInSignIn() ) {
+      throw signInRule( id, "rolled back" );
+    }
+    confirm( a, "put the kept previous version of " + id + " back at the next start?" );
+    Stager.Staged s = new Stager( inst.layout, clock ).stageRollback( id, who() );
+    r.json.put( "staged", "rollback" );
+    r.line( "Staged: roll back " + id + ( s.version() == null ? "" : " to " + s.version() )
+      + ". It applies at the next start." );
+    return RESTART_NEEDED;
+  }
+
+  private int cancel( Installation inst, Report r, String id ) throws IOException {
+    if ( new Stager( inst.layout, clock ).cancel( id, who() ) ) {
+      r.line( "Cancelled the waiting change of " + id + "." );
+      return DONE;
+    }
+    r.line( "No change of " + id + " is waiting." );
+    return NOTHING_TO_DO;
+  }
+
+  private int apply( Installation inst, Report r ) throws IOException, Refused {
+    Applier applier = new Applier( inst.layout, clock );
+    if ( !applier.hasWork() ) {
+      r.line( "Nothing waiting for the next start." );
+      return NOTHING_TO_DO;
+    }
+    Optional<String> running = processes.runningFrom( inst.home );
+    if ( running.isPresent() ) {
+      throw new Refused( SAFETY, "A process runs from " + inst.home + " (" + running.get() + "). Stop it first: "
+        + "its waiting changes apply at its next start anyway." );
+    }
+    ArrayNode results = r.json.putArray( "results" );
+    boolean failed = false;
+    for ( Applier.Result x : applier.applyAll() ) {
+      ObjectNode o = results.addObject();
+      o.put( "id", x.id() );
+      o.put( "action", x.action() == null ? null : x.action().json() );
+      o.put( "outcome", x.outcome().name().toLowerCase() );
+      o.put( "version", x.version() );
+      o.put( "message", x.message() );
+      r.line( x.outcome().name().toLowerCase() + ": " + ( x.action() == null ? "?" : x.action().json() ) + " "
+        + x.id() + ( x.version() == null ? "" : " " + x.version() ) + ( x.message() == null ? "" : " - "
+        + x.message() ) );
+      failed |= x.outcome() == Applier.Outcome.FAILED;
+    }
+    return failed ? ERROR : DONE;
+  }
+
+  private static Refused signInRule( String id, String what ) {
+    return new Refused( SAFETY, id + " takes part in signing in, so it is " + what + " only from the Plugins page "
+      + "of a running server, after a local administrator sign-in without it is shown to work (CWBA-562)." );
+  }
+
+  private void confirm( Args a, String question ) throws Refused, IOException {
+    if ( a.yes ) {
+      return;
+    }
+    if ( !terminal || a.json ) {
+      throw new Refused( ERROR, "No terminal to ask: " + question + " Add --yes to go ahead." );
+    }
+    out.print( question + " [y/N] " );
+    out.flush();
+    String answer = in.readLine();
+    if ( answer == null || !( answer.trim().equalsIgnoreCase( "y" ) || answer.trim().equalsIgnoreCase( "yes" ) ) ) {
+      throw new Refused( ERROR, "Not confirmed; nothing was changed." );
+    }
+  }
+
+  private void confirmTyped( Args a, String expected, String question ) throws Refused, IOException {
+    if ( a.yes ) {
+      return;
+    }
+    if ( !terminal || a.json ) {
+      throw new Refused( ERROR, "No terminal to ask: " + question + " Add --yes to go ahead." );
+    }
+    out.print( question + " " );
+    out.flush();
+    String answer = in.readLine();
+    if ( answer == null || !answer.trim().equals( expected ) ) {
+      throw new Refused( ERROR, "Not confirmed; nothing was changed." );
+    }
+  }
+
+  /**
+   * A Java process whose command line names {@code home}: a server's Tomcat (catalina.base), Spoon, Pan, Kitchen or
+   * Carte started from data-integration. Processes of other users may not show their command line, so this is a
+   * guard against mistakes, not a guarantee.
+   */
+  static Optional<String> runningFrom( Path home ) {
+    String h = home.toAbsolutePath().normalize().toString();
+    long self = ProcessHandle.current().pid();
+    Predicate<ProcessHandle> names = p -> p.pid() != self && p.info().commandLine().map( c -> c.contains( h ) )
+      .orElse( false );
+    return ProcessHandle.allProcesses().filter( names ).findFirst()
+      .map( p -> "process " + p.pid() + p.info().command().map( c -> ", " + Path.of( c ).getFileName() ).orElse( "" ) );
+  }
+
+  // ---- output ----
+
+  /** What a command reports: text lines, or one JSON object with --json. */
+  static final class Report {
+    final boolean asJson;
+    final ObjectNode json = JSON.createObjectNode();
+    final List<String> lines = new ArrayList<>();
+    final List<String> problems = new ArrayList<>();
+    SignatureVerifier.Verified verified;
+
+    Report( boolean asJson ) {
+      this.asJson = asJson;
+      json.put( "tool", "helix-plugins " + HelixPluginCore.version() );
+    }
+
+    void line( String s ) {
+      lines.add( s );
+    }
+
+    void warning( String s ) {
+      json.withArray( "warnings" ).add( s );
+      lines.add( "warning: " + s );
+    }
+
+    void refusal( Refusal x ) {
+      ObjectNode o = json.withArray( "refusals" ).addObject();
+      o.put( "reason", x.reason().name() );
+      o.put( "message", x.message() );
+      problems.add( "refused: " + x.message() );
+    }
+
+    void error( String s ) {
+      json.put( "error", s );
+      problems.add( "error: " + s );
+    }
+
+    void print( PrintStream out, PrintStream err ) {
+      if ( asJson ) {
+        try {
+          out.println( JSON.writerWithDefaultPrettyPrinter().writeValueAsString( json ) );
+        } catch ( IOException e ) {
+          err.println( e.getMessage() );
+        }
+        return;
+      }
+      lines.forEach( out::println );
+      problems.forEach( err::println );
+    }
+  }
+}
