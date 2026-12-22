@@ -1,0 +1,181 @@
+# The connector conformance kit as a reusable workflow (CWBA-629). A connector repository adopts it with one file:
+#
+#   # .github/workflows/conformance.yml
+#   name: conformance
+#   on: [push, pull_request, workflow_dispatch]
+#   jobs:
+#     kit:
+#       uses: rmansoor/helix-plugin-core/.github/workflows/connector-conformance.yml@main
+#       with:
+#         manifest: helix-plugin.json
+#         server: target/server        # what `mvn package` assembles as the package's server/ part
+#         sbom: target/bom.json
+#         database: postgres           # a service container for the test source, or none
+#
+# The workflow builds the repository (mvn package, tests skipped), makes the .hpk with build-hpk, then runs
+# `mvn verify` with -Dhelix.connector.hpk=<the package>, so the connector's ConnectorConformance test installs the
+# package exactly as built. The service's address and sign-in reach the tests as KIT_DB_HOST, KIT_DB_PORT,
+# KIT_DB_NAME, KIT_DB_USER and KIT_DB_PASSWORD.
+#
+# Connectors that need a cloud account set account: true and pass the account's settings in the secret
+# KIT_ACCOUNT_ENV (KEY=VALUE lines, each value masked). That run never starts for a pull request from a fork, and is
+# skipped when the secret is missing, so forks and contributors without the account see the other checks only.
+# Signing is the release workflow's (CWBA-630): it signs the package and runs the kit with
+# -Dhelix.connector.trustedKeys=<keys file>, which turns on the signature check.
+
+name: connector-conformance
+
+on:
+  workflow_call:
+    inputs:
+      manifest:
+        description: Path of the plugin's helix-plugin.json
+        type: string
+        required: true
+      server:
+        description: Folder (after mvn package) whose contents become the package's server/ part
+        type: string
+        required: true
+      sbom:
+        description: Path (after mvn package) of the CycloneDX SBOM
+        type: string
+        required: true
+      database:
+        description: 'Service container for the test source: none, postgres, mysql or mariadb'
+        type: string
+        default: none
+      account:
+        description: The connector needs a cloud account; its settings come from the KIT_ACCOUNT_ENV secret
+        type: boolean
+        default: false
+      java-version:
+        type: string
+        default: '17'
+      maven-args:
+        description: Extra Maven arguments for both builds
+        type: string
+        default: ''
+    secrets:
+      KIT_ACCOUNT_ENV:
+        description: KEY=VALUE lines with the cloud account's settings (account connectors only)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  kit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: >-
+      ${{ !inputs.account || github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository }}
+    services:
+      db:
+        # chosen by image; an empty image (database: none) starts no service
+        image: >-
+          ${{ inputs.database == 'postgres' && 'postgres:16' || inputs.database == 'mysql' && 'mysql:8.4'
+          || inputs.database == 'mariadb' && 'mariadb:11' || '' }}
+        env:
+          POSTGRES_DB: kit
+          POSTGRES_USER: kit
+          POSTGRES_PASSWORD: kit-db-password
+          MYSQL_DATABASE: kit
+          MYSQL_USER: kit
+          MYSQL_PASSWORD: kit-db-password
+          MYSQL_ROOT_PASSWORD: kit-root-password
+          MARIADB_DATABASE: kit
+          MARIADB_USER: kit
+          MARIADB_PASSWORD: kit-db-password
+          MARIADB_ROOT_PASSWORD: kit-root-password
+        ports:
+          - 5432:5432
+          - 3306:3306
+    env:
+      KIT_DB_HOST: 127.0.0.1
+      KIT_DB_PORT: ${{ inputs.database == 'postgres' && '5432' || '3306' }}
+      KIT_DB_NAME: kit
+      KIT_DB_USER: kit
+      KIT_DB_PASSWORD: kit-db-password
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+          cache: maven
+
+      - name: Account settings
+        if: ${{ inputs.account }}
+        env:
+          ACCOUNT_ENV: ${{ secrets.KIT_ACCOUNT_ENV }}
+        run: |
+          if [ -z "$ACCOUNT_ENV" ]; then
+            echo "::notice::No KIT_ACCOUNT_ENV secret: the account checks are skipped"
+            echo "KIT_SKIP=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            echo "::add-mask::${line#*=}"
+            echo "$line" >> "$GITHUB_ENV"
+          done <<< "$ACCOUNT_ENV"
+
+      - name: Wait for the database
+        if: ${{ inputs.database != 'none' && env.KIT_SKIP != '1' }}
+        run: |
+          for i in $(seq 1 60); do
+            (exec 3<>"/dev/tcp/127.0.0.1/$KIT_DB_PORT") 2>/dev/null && exit 0
+            sleep 2
+          done
+          echo "::error::The $KIT_DB_PORT port never opened"; exit 1
+
+      - name: Build
+        if: ${{ env.KIT_SKIP != '1' }}
+        env:
+          EXTRA: ${{ inputs.maven-args }}
+        run: mvn -B -ntp package -DskipTests $EXTRA
+
+      - name: Package
+        if: ${{ env.KIT_SKIP != '1' }}
+        id: hpk
+        uses: rmansoor/helix-plugin-core/.github/actions/build-hpk@main
+        with:
+          manifest: ${{ inputs.manifest }}
+          server: ${{ inputs.server }}
+          sbom: ${{ inputs.sbom }}
+          out: ${{ runner.temp }}/hpk
+
+      - name: Conformance kit
+        if: ${{ env.KIT_SKIP != '1' }}
+        env:
+          HPK: ${{ steps.hpk.outputs.package }}
+          EXTRA: ${{ inputs.maven-args }}
+        run: mvn -B -ntp verify "-Dhelix.connector.hpk=$HPK" $EXTRA
+
+      - name: Results
+        if: ${{ !cancelled() && env.KIT_SKIP != '1' }}
+        run: |
+          python3 - <<'PY'
+          import glob, os, xml.etree.ElementTree as ET
+          lines = []
+          for p in sorted(glob.glob('**/target/*-reports/TEST-*.xml', recursive=True)):
+              r = ET.parse(p).getroot()
+              for c in r.findall('testcase'):
+                  state = 'failed' if c.find('failure') is not None or c.find('error') is not None else \
+                      'skipped' if c.find('skipped') is not None else 'passed'
+                  lines.append(f"| {c.get('classname').split('.')[-1]} | {c.get('name')} | {state} |")
+          out = '| Class | Check | Result |\n|---|---|---|\n' + '\n'.join(lines) + '\n'
+          print(out)
+          open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(out)
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && env.KIT_SKIP != '1' }}
+        with:
+          name: connector-conformance-${{ github.sha }}
+          path: |
+            ${{ steps.hpk.outputs.package }}
+            **/target/*-reports/
+          retention-days: 14
+          if-no-files-found: warn

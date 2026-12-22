@@ -39,6 +39,7 @@
   <modules>
     <module>core</module>
     <module>cli</module>
+    <module>connector-testkit</module>
     <module>samples/connector-csv-http</module>
   </modules>
 

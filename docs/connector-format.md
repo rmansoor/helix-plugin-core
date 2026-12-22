@@ -131,3 +131,7 @@ instance per loaded connector, in the connector's own class loader (`ConnectorRe
 `samples/connector-csv-http` is a complete example: CSV files over HTTP(S) as tables, with a bearer token, typed
 header columns (`amount:decimal`), streaming reads and cancel. Its tests load it through the registry the way the
 server does.
+
+## Testing a connector
+
+Every connector runs the conformance kit in its own CI: see [connector-testkit.md](connector-testkit.md).

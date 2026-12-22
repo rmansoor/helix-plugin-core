@@ -1,0 +1,11 @@
+{
+  "manifestVersion": 1,
+  "id": "connector-csv-http-sample",
+  "name": "CSV files over HTTP (sample connector)",
+  "version": "0.1.0",
+  "vendor": "Helix",
+  "kind": "server",
+  "license": "none",
+  "requires": { "helix": ">=1.0.0-0 <2.0.0" },
+  "provides": { "connectors": ["csv-http"] }
+}
