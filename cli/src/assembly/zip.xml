@@ -29,7 +29,8 @@
   </fileSets>
   <files>
     <file>
-      <source>${project.build.directory}/helix-plugins.jar</source>
+      <source>${project.build.directory}/${project.artifactId}-${project.version}-all.jar</source>
+      <destName>helix-plugins.jar</destName>
       <outputDirectory>lib</outputDirectory>
     </file>
   </files>

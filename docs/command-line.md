@@ -2,7 +2,7 @@
 
 One tool for a Helix server and a PDI installation. It works on the installation's folders, so the server or PDI can
 be stopped, and it needs no network. Changes are staged and applied at the next start (docs/staging.md), or with
-`apply` while nothing runs from the installation. Online mode (a running server, service-account tokens) is CWBA-565.
+`apply` while nothing runs from the installation. Online mode (signing in to a running server) comes with CWBA-565.
 
 ```
 helix-plugins --server <pentaho-solutions/system> <command> [options]
@@ -13,6 +13,11 @@ pdi-plugins   [--pdi <data-integration/plugins>]   <command> [options]
 `data-integration`. The build makes `cli/target/helix-plugins-<version>.zip`, with `bin/helix-plugins`,
 `bin/pdi-plugins` (and `.cmd` for Windows) and `lib/helix-plugins.jar`. It needs Java 17 or later (`JAVA_HOME`, else
 `java` on the PATH). Putting it into the server and PDI zips is part of the server and pdi-build work.
+
+The Maven artifact `org.pentaho.helix:helix-plugins-cli` is the thin jar (the command line's classes only); the runnable
+jar with helix-plugin-core and Jackson inside is attached as `helix-plugins-cli-<version>-all.jar` and is what the zip
+holds. A PDI installation puts the thin jar and helix-plugin-core in `data-integration/lib`, next to its own Jackson
+(CWDI-360).
 
 ## Commands
 
