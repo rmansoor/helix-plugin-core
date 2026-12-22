@@ -72,6 +72,15 @@ version's manifest is there but can't be read (a plugin without one, such as a b
 the requirements first (`stage` takes the `Verified` result as proof). Refusals are `PackageRefusedException`s with the
 same `Refusal` reasons as the rest of the library.
 
+## Kettle (CWDI-361)
+
+Kettle calls `KettleStartup.applyPdi(pluginsFolder, dotKettle)` by reflection, for each of its plugin base folders,
+in `KettleClientEnvironment.init` before the plugin scan. It passes plain strings and gets back log lines starting
+with `INFO ` or `ERROR `, and it never sees an exception, so Kettle has no build dependency on this library. The PDI
+build puts the helix-plugin-core jar in `data-integration/lib`; Kettle 9.4 and 10.1 there already have Jackson 2.18.
+Without the jar, Kettle logs that staged changes were not applied and starts as before. A folder without
+`.plugin-manager` costs one directory check.
+
 ## How an apply runs
 
 Each staged change becomes a plan of steps. The plan is written to `journal.json` before the first step, and the
