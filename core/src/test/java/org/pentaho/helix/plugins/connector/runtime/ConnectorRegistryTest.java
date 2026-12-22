@@ -215,6 +215,38 @@ class ConnectorRegistryTest {
   }
 
   @Test
+  void aPluginInstalledWhileRunningIsAddedAndNothingLoadedChanges() throws Exception {
+    Path system = system();
+    FakeDrivers.install( work, system, "connector-one", "fake-one", 1 );
+    ConnectorRegistry r = load( system );
+    Connector one = r.connector( "fake-one" ).orElseThrow();
+
+    FakeDrivers.install( work, system, "connector-two", "fake-two", 2 );
+    ConnectorRegistry.Added added = r.add( List.of( system.resolve( "connector-two" ) ) );
+    assertEquals( List.of( "fake-two" ), added.loaded().stream().map( Connector::id ).toList() );
+    assertEquals( List.of(), added.problems() );
+    assertSame( one, r.connector( "fake-one" ).orElseThrow(), "a loaded connector is not replaced" );
+    assertEquals( 2, r.connectors().size() );
+    try ( Connection two = DriverManager.getConnection( "jdbc:fakedb:fake-two:x", props( "a" ) ) ) {
+      assertEquals( "2", two.getCatalog(), "reached by URL too" );
+    }
+
+    // the same connector id again (a second plugin, or the same one twice) waits for a restart
+    FakeDrivers.install( work, system, "connector-three", "fake-one", 3 );
+    added = r.add( List.of( system.resolve( "connector-three" ) ) );
+    assertTrue( added.loaded().isEmpty() );
+    assertEquals( "fake-one", added.problems().get( 0 ).connectorId() );
+    assertTrue( added.problems().get( 0 ).message().contains( "already on this server (plugin connector-one)" ) );
+    assertSame( one, r.connector( "fake-one" ).orElseThrow() );
+    assertTrue( r.problems().contains( added.problems().get( 0 ) ), "listed with the others" );
+
+    Driver shim = r.connector( "fake-two" ).orElseThrow().driver().orElseThrow();
+    r.close();
+    assertFalse( Collections.list( DriverManager.getDrivers() ).contains( shim ), "an added connector unloads too" );
+    assertThrows( IllegalStateException.class, () -> r.add( List.of( system.resolve( "connector-two" ) ) ) );
+  }
+
+  @Test
   void closingUnloadsEverythingAndRefusesLaterCalls() throws Exception {
     Path system = system();
     FakeDrivers.install( work, system, "connector-fake", "fake-one", 1 );

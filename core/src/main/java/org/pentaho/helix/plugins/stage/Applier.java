@@ -103,6 +103,31 @@ public final class Applier {
     return results;
   }
 
+  /**
+   * Applies the one change staged for {@code id} now, while the server runs (CWBA-633: a new connector-only plugin).
+   * Nothing is applied, and the change waits for the next start, when nothing is staged for it or when a change cut
+   * off earlier is unfinished (only a start finishes those). Other staged changes are left alone.
+   *
+   * @return the result, or empty when nothing was applied
+   * @throws PluginLock.Busy when another process held the lock for longer than the wait
+   */
+  public Optional<Result> apply( String id ) throws IOException {
+    if ( !Fs.exists( layout.action( id ) ) ) {
+      return Optional.empty();
+    }
+    try ( PluginLock lock = PluginLock.acquire( layout, lockWait ) ) {
+      Path actionFile = layout.action( id );
+      if ( !Fs.exists( actionFile ) ) {
+        return Optional.empty();
+      }
+      ObjectNode journal = readJournal();
+      if ( journal.path( "applying" ).size() > 0 ) {
+        return Optional.empty();
+      }
+      return Optional.of( start( id, actionFile, journal ) );
+    }
+  }
+
   private Result start( String id, Path actionFile, ObjectNode journal ) throws IOException {
     JsonNode action;
     Action kind;
