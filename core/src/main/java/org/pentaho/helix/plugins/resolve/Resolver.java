@@ -13,7 +13,8 @@ import org.pentaho.helix.plugins.version.Version;
  * the plugins it needs, plugins that need the version it replaces, and clashes with what installed plugins provide.
  *
  * <p>Development builds count as their release: a server at Helix 1.0.0-SNAPSHOT meets {@code >=1.0.0}, and a library
- * at 11.1.0.0-SNAPSHOT meets {@code >=11.1.0.0}. The patched libraries keep one SNAPSHOT version, so a requirement that
+ * at 11.1.0.0-SNAPSHOT meets {@code >=11.1.0.0}, and so does a needed plugin: studio-common 0.2.1-SNAPSHOT meets
+ * {@code ^0.2.0}. The patched libraries keep one SNAPSHOT version, so a requirement that
  * must tell a patched build from a stock one lists the accepted SHA-256 values.</p>
  */
 public final class Resolver {
@@ -90,7 +91,7 @@ public final class Resolver {
       if ( have.isEmpty() ) {
         no.add( new Refusal( Reason.MISSING_PLUGIN, who + " needs the plugin " + need.id()
           + ( need.version() == null ? "" : " " + need.version() ) + ", which is not installed" ) );
-      } else if ( need.version() != null && !need.version().contains( have.get().version() ) ) {
+      } else if ( need.version() != null && !need.version().contains( have.get().version().release() ) ) {
         no.add( new Refusal( Reason.MISSING_PLUGIN, who + " needs " + need.id() + " " + need.version()
           + "; " + have.get().version() + " is installed" ) );
       }
@@ -98,7 +99,7 @@ public final class Resolver {
     // an upgrade must not break plugins that need this one
     for ( Manifest other : others ) {
       for ( Manifest.PluginRequirement need : other.requires().plugins() ) {
-        if ( need.id().equals( plugin.id() ) && need.version() != null && !need.version().contains( plugin.version() ) ) {
+        if ( need.id().equals( plugin.id() ) && need.version() != null && !need.version().contains( plugin.version().release() ) ) {
           no.add( new Refusal( Reason.MISSING_PLUGIN, other.name() + " " + other.version() + " needs " + plugin.id()
             + " " + need.version() + "; installing " + plugin.version() + " would break it" ) );
         }

@@ -54,7 +54,9 @@ for each kind are in [examples/](../examples).
 
 Space-separated comparators that must all hold: `>=1.0.0 <2.0.0`, `^0.2.0` (same major; for `0.x`, same minor),
 `~1.2.0` (same minor), `1.2.3` or `=1.2.3`, and `*`. Versions with four parts (`11.1.0.0`, the platform's numbering)
-are allowed in ranges for `requires.libraries`.
+are allowed in ranges for `requires.libraries`. A development build counts as its release when the manager checks
+requirements: a server at Helix `1.0.0-SNAPSHOT`, a library at `11.1.0.0-SNAPSHOT` and a needed plugin at `0.2.1-SNAPSHOT`
+meet `>=1.0.0`, `>=11.1.0.0` and `^0.2.0`.
 
 ### What `menus` lists
 
