@@ -803,16 +803,44 @@ public final class Main {
 
   /**
    * A Java process whose command line names {@code home}: a server's Tomcat (catalina.base), Spoon, Pan, Kitchen or
-   * Carte started from data-integration. Processes of other users may not show their command line, so this is a
-   * guard against mistakes, not a guarantee.
+   * Carte started from data-integration. This command and the processes that started it (helix-plugins.sh or .bat,
+   * the shell) are not counted: their command lines name {@code home} too. Processes of other users may not show their
+   * command line, so this is a guard against mistakes, not a guarantee.
    */
   static Optional<String> runningFrom( Path home ) {
+    return runningFrom( home, ProcessHandle.allProcesses(), selfAndAncestors( ProcessHandle.current() ) );
+  }
+
+  /** As {@link #runningFrom(Path)}, over the given processes, leaving out those in {@code skip}. */
+  static Optional<String> runningFrom( Path home, Stream<ProcessHandle> processes, Set<Long> skip ) {
     String h = home.toAbsolutePath().normalize().toString();
-    long self = ProcessHandle.current().pid();
-    Predicate<ProcessHandle> names = p -> p.pid() != self && p.info().commandLine().map( c -> c.contains( h ) )
-      .orElse( false );
-    return ProcessHandle.allProcesses().filter( names ).findFirst()
-      .map( p -> "process " + p.pid() + p.info().command().map( c -> ", " + Path.of( c ).getFileName() ).orElse( "" ) );
+    Predicate<ProcessHandle> names = p -> !skip.contains( p.pid() ) && isJava( p.info() )
+      && p.info().commandLine().map( c -> c.contains( h ) ).orElse( false );
+    return processes.filter( names ).findFirst()
+      .map( p -> "process " + p.pid() + p.info().command().map( c -> ", " + fileName( c ) ).orElse( "" ) );
+  }
+
+  /** The last part of a program's path, with / or \\ between folders (whatever system this runs on). */
+  static String fileName( String command ) {
+    return command.substring( Math.max( command.lastIndexOf( '/' ), command.lastIndexOf( '\\' ) ) + 1 );
+  }
+
+  /** The pids of a process and of the processes that started it, up to the first one (at most 64 levels). */
+  static Set<Long> selfAndAncestors( ProcessHandle self ) {
+    Set<Long> pids = new HashSet<>();
+    Optional<ProcessHandle> p = Optional.of( self );
+    for ( int i = 0; i < 64 && p.isPresent() && pids.add( p.get().pid() ); i++ ) {
+      p = p.get().parent();
+    }
+    return pids;
+  }
+
+  /** Whether a process runs a Java launcher (java, java.exe or javaw.exe). */
+  static boolean isJava( ProcessHandle.Info info ) {
+    return info.command().map( c -> {
+      String n = fileName( c ).toLowerCase( java.util.Locale.ROOT );
+      return n.equals( "java" ) || n.equals( "java.exe" ) || n.equals( "javaw.exe" );
+    } ).orElse( false );
   }
 
   // ---- output ----
