@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The connector conformance kit (CWBA-629): a JUnit 5 library every connector runs in its own repository's CI. A
+  connector's test extends ConnectorConformance, names its package, its connector and a fixture table, and gets the
+  checks of design section 9, points 1 to 8. Point 9 (through the platform) runs in the platform's own tests.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>org.pentaho.helix</groupId>
+    <artifactId>helix-plugin-core-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+  <artifactId>connector-testkit</artifactId>
+  <name>Helix connector conformance kit</name>
+  <properties>
+    <h2.version>2.3.232</h2.version>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>org.pentaho.helix</groupId>
+      <artifactId>helix-plugin-core</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <!-- the kit is a set of tests: a connector repository adds it with test scope -->
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter-api</artifactId>
+      <version>${junit.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <!-- the kit tests itself on a JDBC connector made from H2; the native sample adopts the kit in its own module -->
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
+      <version>${h2.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

@@ -141,6 +141,16 @@ jobs:
           unzip -l "$ONE"
           unzip -p "$ONE" SHA256SUMS
 
+  # The conformance kit's reusable workflow, run on the sample connector the way a connector repository runs it
+  # (CWBA-629): build, package with build-hpk, then the kit on that package.
+  conformance-sample:
+    uses: ./.github/workflows/connector-conformance.yml
+    with:
+      manifest: samples/connector-csv-http/src/main/hpk/helix-plugin.json
+      server: samples/connector-csv-http/target/server
+      sbom: samples/connector-csv-http/target/sbom.json
+      database: none
+
   # Each push to main publishes the SNAPSHOT jar to GitHub Packages, where the Helix server and the command line take
   # it from. Only -SNAPSHOT versions: a release version is refused here (releases are cut by release.yml, on hold).
   packages:

@@ -31,5 +31,45 @@
       <artifactId>junit-jupiter</artifactId>
       <scope>test</scope>
     </dependency>
+    <dependency>
+      <!-- the conformance kit (CWBA-629), as every connector runs it -->
+      <groupId>org.pentaho.helix</groupId>
+      <artifactId>connector-testkit</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
+  <build>
+    <plugins>
+      <plugin>
+        <!-- target/server: the package's server/ part, for build-hpk (the connector-conformance workflow) -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-antrun-plugin</artifactId>
+        <version>3.1.0</version>
+        <executions>
+          <execution>
+            <id>server-part</id>
+            <phase>package</phase>
+            <goals>
+              <goal>run</goal>
+            </goals>
+            <configuration>
+              <target>
+                <copy file="src/main/hpk/plugin.xml" todir="${project.build.directory}/server" />
+                <copy file="src/main/connector/connector.json"
+                      todir="${project.build.directory}/server/connectors/csv-http" />
+                <copy file="${project.build.directory}/${project.build.finalName}.jar"
+                      todir="${project.build.directory}/server/connectors/csv-http/lib" />
+                <!-- the SBOM lists the one jar by its SHA-256 -->
+                <checksum file="${project.build.directory}/${project.build.finalName}.jar" algorithm="SHA-256"
+                          property="jar.sha256" />
+                <echo file="${project.build.directory}/sbom.json" encoding="UTF-8">{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"type":"library","name":"${project.artifactId}","version":"${project.version}","hashes":[{"alg":"SHA-256","content":"${jar.sha256}"}]}]}
+</echo>
+              </target>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
 </project>
