@@ -96,6 +96,34 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  # Each push to main publishes the SNAPSHOT jar to GitHub Packages, where the Helix server and the command line take
+  # it from. Only -SNAPSHOT versions: a release version is refused here (releases are cut by release.yml, on hold).
+  packages:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: helix-plugin-core-packages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          server-id: github
+      - name: Deploy the SNAPSHOT
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          version=$(scripts/version.sh check)
+          case "$version" in *-SNAPSHOT) ;; *) echo "::error::$version is not a SNAPSHOT; not published"; exit 1 ;; esac
+          .github/scripts/retry-downloads.sh mvn -B -ntp -DskipTests deploy
+
   # Each push to main replaces the rolling "snapshot" pre-release with this build.
   snapshot:
     if: github.event_name == 'push'

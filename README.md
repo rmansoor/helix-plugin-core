@@ -12,7 +12,7 @@ What it does, story by story:
 | Verify package signatures offline against a list of trusted keys; CI signing action | CWBA-553 | [docs/signing.md](docs/signing.md) |
 | `helix-plugins` command line (offline mode) | CWBA-564 | planned |
 
-Java 17, no dependency on the Pentaho platform or Kettle.
+Java 17, no dependency on the Pentaho platform or Kettle. Each push to `main` publishes the SNAPSHOT to this repository's GitHub Packages registry (`org.pentaho.helix:helix-plugin-core`).
 
 ## Build
 
