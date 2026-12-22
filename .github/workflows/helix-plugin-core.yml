@@ -1,0 +1,119 @@
+name: helix-plugin-core
+
+# Builds and tests the Plugin Manager core library (CWBA-535). Pull requests and pushes to main; release.yml builds
+# through here with the version it releases. Everything it needs is public, so no secret is used.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Version to build (X.Y.Z[-pre]); written into VERSION and the poms first
+        type: string
+        default: ''
+    outputs:
+      version:
+        description: The version built
+        value: ${{ jobs.build.outputs.version }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: helix-plugin-core-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      # VERSION holds X.Y.Z-SNAPSHOT; a release passes the version it releases. Fails when a pom disagrees with VERSION
+      # (fix with scripts/version.sh sync).
+      - name: Version
+        id: version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          [ -z "$RELEASE_VERSION" ] || scripts/version.sh set "$RELEASE_VERSION" >/dev/null
+          echo "version=$(scripts/version.sh check)" >> "$GITHUB_OUTPUT"
+
+      # The repository is public: no key material may be committed. Test keys are made by the tests at run time.
+      - name: No key material in the repository
+        run: scripts/check-no-keys.sh
+
+      - name: Build and test
+        run: mvn -B -ntp verify
+
+      - name: Test results
+        if: ${{ !cancelled() }}
+        run: |
+          python3 - <<'PY'
+          import glob, os, xml.etree.ElementTree as ET
+          t = f = e = s = 0
+          for p in glob.glob('**/target/surefire-reports/TEST-*.xml', recursive=True):
+              r = ET.parse(p).getroot()
+              t += int(r.get('tests', 0)); f += int(r.get('failures', 0)); e += int(r.get('errors', 0)); s += int(r.get('skipped', 0))
+          line = f'{t} tests, {f} failures, {e} errors, {s} skipped'
+          print(line)
+          open(os.environ['GITHUB_STEP_SUMMARY'], 'a').write(line + '\n')
+          PY
+
+      - name: Versioned jar, checksum and build notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p dist
+          cp core/target/helix-plugin-core.jar "dist/helix-plugin-core-$VERSION.jar"
+          (cd dist && sha256sum "helix-plugin-core-$VERSION.jar" > "helix-plugin-core-$VERSION.jar.sha256")
+          printf '| Built from | |\n|---|---|\n| helix-plugin-core | %s (%s) |\n| Java | 17 |\n' "$VERSION" "$GITHUB_SHA" > dist/build-info.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: helix-plugin-core-${{ github.sha }}
+          path: dist/
+          retention-days: 14
+          if-no-files-found: error
+
+  # Each push to main replaces the rolling "snapshot" pre-release with this build.
+  snapshot:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: helix-plugin-core-snapshot
+      cancel-in-progress: true
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: helix-plugin-core-${{ github.sha }}
+          path: out
+      - name: Replace the snapshot pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          { echo "Rolling development build of \`$GITHUB_REF_NAME\` at $GITHUB_SHA, replaced on every push. Not a release."
+            echo; cat out/build-info.md; } > notes.md
+          gh release delete snapshot --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes 2>/dev/null || true
+          for attempt in 1 2 3; do
+            gh release create snapshot --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "helix-plugin-core $VERSION" --notes-file notes.md out/*.jar out/*.sha256 && exit 0
+            sleep 10
+          done
+          exit 1

@@ -1,0 +1,37 @@
+# helix-plugin-core
+
+The shared core of the Helix Plugin Manager: one Java library used by the Helix server, the `helix-plugins` and
+`pdi-plugins` command lines, the PDI designer and Tray workers. Jira epic CWBA-535 (Helix) and CWDI-348 (PDI).
+
+What it does, story by story:
+
+| Part | Story | State |
+|---|---|---|
+| Plugin package format: the `.hpk` file and its `helix-plugin.json` manifest | CWBA-551 | planned |
+| Read, check and resolve packages: checksums, safe unpacking, requirements, clashes | CWBA-552 | planned |
+| Verify package signatures offline against a list of trusted keys | CWBA-553 | planned |
+| `helix-plugins` command line (offline mode) | CWBA-564 | planned |
+
+Java 17, no dependency on the Pentaho platform or Kettle.
+
+## Build
+
+```
+mvn verify
+```
+
+## Keys and signatures
+
+This repository is public. It holds the code that **verifies** signatures, never a key: no private or public keys,
+key ids, key-service names or tokens. Tests make their keys at run time. `scripts/check-no-keys.sh` runs in CI and
+before every push.
+
+## Versions and releases
+
+`VERSION` is the single source of truth (semantic versioning); `scripts/version.sh` copies it into the poms. Each
+push to `main` replaces the rolling `snapshot` pre-release; releases are cut by hand with the `release` workflow.
+See [RELEASING.md](RELEASING.md).
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE).
