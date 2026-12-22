@@ -14,6 +14,10 @@ What it does, story by story:
 | Stage changes and apply them at the next start: journal, lock, finish after a crash (server and PDI) | CWBA-558, CWDI-361 | [docs/staging.md](docs/staging.md) |
 | `helix-plugins` / `pdi-plugins` command line (offline mode) | CWBA-564, CWDI-360 | [docs/command-line.md](docs/command-line.md) |
 
+Guides (CWBA-592): [administrator guide](docs/admin-guide.md) (install, upgrade, remove and roll back plugins on
+the Plugins page, the command line, plugins.yaml and bundles; every command and exit code) and
+[plugin-author guide](docs/plugin-author-guide.md) (writing a manifest, building and signing a package).
+
 Java 17, no dependency on the Pentaho platform or Kettle. Each push to `main` publishes the SNAPSHOT to this repository's GitHub Packages registry (`org.pentaho.helix:helix-plugin-core`).
 
 ## Build
