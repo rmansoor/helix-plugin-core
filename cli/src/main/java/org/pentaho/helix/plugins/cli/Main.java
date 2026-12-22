@@ -454,7 +454,7 @@ public final class Main {
     // every package the plan would use gets the checks of an install: a bad checksum or signature is a problem
     List<String> warnings = new ArrayList<>();
     WantedPlan plan = WantedApply.verify( WantedPlan.compute( wanted, installed, builtIn, pending, id -> false,
-      available ), inst.trustedKeys(), inst.allowUnsigned(), m -> inst.target( others( inst, m.id() ), warnings ) );
+      available ), inst.trustedKeys(), inst.allowUnsigned(), p -> inst.target( others( inst, p.manifest().id() ), warnings ) );
     warnings.stream().distinct().forEach( r::warning );
     r.json.put( "file", file.toAbsolutePath().normalize().toString() );
     r.json.put( "removeOthers", wanted.removeOthers() );
@@ -573,7 +573,7 @@ public final class Main {
     List<String> warnings = new ArrayList<>();
     // the same checks as every install, on the server and at Kettle's start-up (CWDI-362)
     PackageCheck.Checked c = PackageCheck.check( f, f.getFileName().toString(), inst.trustedKeys(),
-      inst.allowUnsigned(), m -> inst.target( others( inst, m.id() ), warnings ) );
+      inst.allowUnsigned(), p -> inst.target( others( inst, p.manifest().id() ), warnings ) );
     PluginPackage pkg = c.pkg();
     Manifest m = pkg.manifest();
     r.json.put( "id", m.id() );
