@@ -437,4 +437,98 @@ class MainTest {
     JsonNode j = json( "--pdi", plugins.toString(), "verify", serverPkg( "demo", "1.0.0", "" ).toString() );
     assertEquals( Main.REQUIREMENT, j.path( "exitCode" ).asInt(), j.toString() );
   }
+
+  /** A {@code both} package: a server part and PDI steps. */
+  Path bothPkg( String id, String version ) throws Exception {
+    TestPackages p = new TestPackages();
+    p.text( "helix-plugin.json", "{\"manifestVersion\":1,\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"version\":\""
+      + version + "\",\"vendor\":\"Test\",\"kind\":\"both\",\"license\":\"none\","
+      + "\"requires\":{\"helix\":\">=1.0.0 <2.0.0\",\"kettle\":[\"11.1\"]}}" );
+    p.text( "server/plugin.xml", "<plugin/>" );
+    p.text( "server/version.txt", version );
+    p.text( "pdi/" + id + ".jar", "jar " + version );
+    p.text( "sbom.json", "{}" );
+    return write( p, id, version );
+  }
+
+  @Test
+  void aServerTakesBothPartsOfAPackage() throws Exception {
+    allowUnsigned( system );
+    Path kettle = system.resolve( "kettle/plugins" );
+    String srv = system.toString();
+    JsonNode v = json( "--server", srv, "verify", bothPkg( "cdc", "1.0.0" ).toString() );
+    assertEquals( Main.DONE, v.path( "exitCode" ).asInt(), v.toString() );
+    assertEquals( "[\"server\",\"pdi\"]", v.path( "parts" ).toString() );
+
+    assertEquals( Main.RESTART_NEEDED, run( "--server", srv, "install", bothPkg( "cdc", "1.0.0" ).toString(),
+      "--yes" ) );
+    JsonNode st = json( "--server", srv, "status" );
+    assertEquals( 1, st.path( "pending" ).size(), st.toString() );
+    assertEquals( Main.DONE, run( "--server", srv, "apply" ) );
+    assertEquals( "1.0.0", Files.readString( system.resolve( "cdc/version.txt" ) ) );
+    assertEquals( "jar 1.0.0", Files.readString( kettle.resolve( "cdc/cdc.jar" ) ) );
+    assertTrue( Files.exists( kettle.resolve( Layout.ROOT ).resolve( Layout.KETTLE_IGNORE ) ) );
+
+    JsonNode list = json( "--server", srv, "list" );
+    JsonNode cdc = null;
+    for ( JsonNode n : list.path( "plugins" ) ) {
+      cdc = "cdc".equals( n.path( "id" ).asText() ) ? n : cdc;
+    }
+    assertEquals( "[\"server\",\"pdi\"]", cdc.path( "parts" ).toString(), list.toString() );
+
+    assertEquals( Main.RESTART_NEEDED, run( "--server", srv, "upgrade", bothPkg( "cdc", "1.1.0" ).toString(),
+      "--yes" ) );
+    assertEquals( Main.DONE, run( "--server", srv, "apply" ) );
+    assertEquals( "jar 1.1.0", Files.readString( kettle.resolve( "cdc/cdc.jar" ) ) );
+
+    assertEquals( Main.RESTART_NEEDED, run( "--server", srv, "rollback", "cdc", "--yes" ) );
+    assertEquals( Main.DONE, run( "--server", srv, "cancel", "cdc" ) );
+    assertEquals( Main.NOTHING_TO_DO, run( "--server", srv, "status" ) );
+    assertEquals( Main.RESTART_NEEDED, run( "--server", srv, "rollback", "cdc", "--yes" ) );
+    assertEquals( Main.DONE, run( "--server", srv, "apply" ) );
+    assertEquals( "1.0.0", Files.readString( system.resolve( "cdc/version.txt" ) ) );
+    assertEquals( "jar 1.0.0", Files.readString( kettle.resolve( "cdc/cdc.jar" ) ) );
+
+    assertEquals( Main.RESTART_NEEDED, run( "--server", srv, "remove", "cdc", "--yes" ) );
+    assertEquals( Main.DONE, run( "--server", srv, "apply" ) );
+    assertFalse( Files.exists( system.resolve( "cdc" ) ) );
+    assertFalse( Files.exists( kettle.resolve( "cdc" ) ) );
+  }
+
+  @Test
+  void aPdiOnlyPackageGoesIntoTheServersKettlePlugins() throws Exception {
+    allowUnsigned( system );
+    Path kettle = system.resolve( "kettle/plugins" );
+    String srv = system.toString();
+    assertEquals( Main.RESTART_NEEDED, run( "--server", srv, "install", pdiPkg( "steps", "1.0.0", "\"11.1\"", null )
+      .toString(), "--yes" ) );
+    assertEquals( Main.DONE, run( "--server", srv, "apply" ) );
+    assertEquals( "jar 1.0.0", Files.readString( kettle.resolve( "steps/steps.jar" ) ) );
+    assertFalse( Files.exists( system.resolve( "steps" ) ) );
+
+    JsonNode list = json( "--server", srv, "list" );
+    assertTrue( list.toString().contains( "\"folder\":\"kettle/plugins/steps\"" ), list.toString() );
+
+    // Kettle's own plugins in that folder are not the manager's: not listed, not removable
+    Files.createDirectories( kettle.resolve( "kettle-json-plugin" ) );
+    assertFalse( json( "--server", srv, "list" ).toString().contains( "kettle-json-plugin" ) );
+
+    // a second part that refuses takes back the first: the server part of this both package stages, the pdi part
+    // clashes with the installed steps, and nothing is left waiting
+    JsonNode j = json( "--server", srv, "install", bothPkg( "steps", "2.0.0" ).toString(), "--yes" );
+    assertEquals( "CLASH", j.path( "refusals" ).get( 0 ).path( "reason" ).asText(), j.toString() );
+    assertEquals( Main.NOTHING_TO_DO, run( "--server", srv, "status" ) );
+
+    // an upgrade adds the server part the installed version did not have
+    assertEquals( Main.RESTART_NEEDED, run( "--server", srv, "upgrade", bothPkg( "steps", "2.0.0" ).toString(),
+      "--yes" ) );
+    assertEquals( Main.DONE, run( "--server", srv, "apply" ) );
+    assertEquals( "2.0.0", Files.readString( system.resolve( "steps/version.txt" ) ) );
+    assertEquals( "jar 2.0.0", Files.readString( kettle.resolve( "steps/steps.jar" ) ) );
+
+    assertEquals( Main.RESTART_NEEDED, run( "--server", srv, "remove", "steps", "--yes" ) );
+    assertEquals( Main.DONE, run( "--server", srv, "apply" ) );
+    assertFalse( Files.exists( kettle.resolve( "steps" ) ) );
+    assertTrue( Files.exists( kettle.resolve( "kettle-json-plugin" ) ) );
+  }
 }

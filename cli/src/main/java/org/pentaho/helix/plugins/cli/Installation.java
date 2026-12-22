@@ -77,6 +77,20 @@ final class Installation {
     return base == null ? null : Path.of( base, ".kettle" );
   }
 
+  /**
+   * Where packages go: on a server, {@code system/} for server parts and the server's Kettle plugins folder,
+   * {@code system/kettle/plugins}, for pdi parts (CWBA-710, as the server itself does since CWBA-589); in PDI, the
+   * plugins folder.
+   */
+  List<Layout> places() {
+    return isPdi() ? List.of( layout ) : List.of( layout, kettle() );
+  }
+
+  /** The server's Kettle plugins folder; only for a server. */
+  Layout kettle() {
+    return Layout.pdi( layout.base().resolve( "kettle" ).resolve( "plugins" ) );
+  }
+
   boolean isPdi() {
     return layout.kind() == Layout.Kind.PDI;
   }

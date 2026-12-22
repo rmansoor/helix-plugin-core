@@ -37,6 +37,12 @@ holds. A PDI installation puts the thin jar and helix-plugin-core in `data-integ
 
 `install <id>@<version>` needs the catalog and is refused offline.
 
+On a server, a package's `server/` part goes into `pentaho-solutions/system/` and its `pdi/` part into the server's
+Kettle plugins folder, `pentaho-solutions/system/kettle/plugins/`, the same two places the server uses (CWBA-589,
+CWBA-710). Every command covers both: `install` and `upgrade` stage each part the package has and take the first back if
+the second is refused, `upgrade` decides install or upgrade per part, `remove`, `rollback` and `cancel` act on every
+part, and `list` shows the manager's plugins in `kettle/plugins` (with `parts` in `--json`) but not Kettle's own.
+
 `plan <plugins.yaml>` shows what it takes to match a wanted-state file (docs/wanted-state.md) and changes nothing:
 exit 0 changes, 2 everything in place, 4 something can't be matched.
 

@@ -2,8 +2,8 @@
 
 This guide is for the people who build our own plugins: Studio, Helix server, and PDI step plugins. It covers how to
 turn a plugin into a package the Plugin Manager installs. The format itself is in
-[package-format.md](package-format.md), and the manifest schema is
-[schema/helix-plugin.schema.json](../schema/helix-plugin.schema.json). [examples/](../examples) has one manifest per
+[package-format.md](https://github.com/rmansoor/helix-plugin-core/blob/main/docs/package-format.md), and the manifest schema is
+[schema/helix-plugin.schema.json](https://github.com/rmansoor/helix-plugin-core/blob/main/schema/helix-plugin.schema.json). [examples/](https://github.com/rmansoor/helix-plugin-core/tree/main/examples) has one manifest per
 kind.
 
 ## The short version
@@ -138,7 +138,7 @@ a local administrator shows they can sign in without it. Use it for anything tha
 - **Builds repeat.** The same input gives the same bytes, so you can compare two builds.
 - **Signing:** packages are signed with cosign and the company key in the key service. The action signs, checks the
   signature and adds `SHA256SUMS.sig`. Nothing about the key goes into any repository; the workflow uses the secret
-  only. See [signing.md](signing.md).
+  only. See [signing.md](https://github.com/rmansoor/helix-plugin-core/blob/main/docs/signing.md).
 - **Unsigned builds** are for development. Until a release is signed, test with `allow-unsigned=true` on a scratch
   installation only.
 
@@ -150,6 +150,8 @@ helix-plugins --server <scratch>/pentaho-solutions/system install dist/my-plugin
 # start the scratch server; the Plugins page should say Running
 pdi-plugins --pdi <scratch>/data-integration/plugins --kettle-line 11.1 install dist/my-steps-1.0.0.hpk --yes
 ```
+
+On a server, `helix-plugins --server` stages a `pdi` or `both` package's steps into `system/kettle/plugins/` too.
 
 Before a release, check:
 - `verify` exits 0 on a server or PDI of each version and Kettle line you claim, and 4 on one you don't claim.
