@@ -110,6 +110,32 @@ public final class ConnectorRegistry implements AutoCloseable {
       return Optional.ofNullable( shim );
     }
 
+    private volatile org.pentaho.helix.connector.spi.SourceConnector source;
+
+    /**
+     * A native connector's implementation (CWBA-626): its {@code native.factoryClass}, made once in the connector's own
+     * class loader; empty for a JDBC connector.
+     *
+     * @throws org.pentaho.helix.connector.spi.ConnectorException when the class can't be made or isn't a
+     *                                                             {@code SourceConnector}
+     */
+    public Optional<org.pentaho.helix.connector.spi.SourceConnector> source() {
+      if ( descriptor.kind() != ConnectorDescriptor.Kind.NATIVE ) {
+        return Optional.empty();
+      }
+      org.pentaho.helix.connector.spi.SourceConnector s = source;
+      if ( s == null ) {
+        synchronized ( this ) {
+          s = source;
+          if ( s == null ) {
+            s = newSource( loader, descriptor.nativeImpl().factoryClass(), id() );
+            source = s;
+          }
+        }
+      }
+      return Optional.of( s );
+    }
+
     /**
      * Opens a JDBC connection with this connector's driver. The URL must start with one of the connector's prefixes:
      * a connection can't be pointed at another driver through its URL.
@@ -274,6 +300,28 @@ public final class ConnectorRegistry implements AutoCloseable {
     }
     return new ConnectorRegistry( Collections.synchronizedMap( loaded ), List.copyOf( problems ),
       List.copyOf( waiting ), options.registerWithDriverManager() );
+  }
+
+  private static org.pentaho.helix.connector.spi.SourceConnector newSource( ClassLoader loader, String className,
+                                                                         String id ) {
+    Thread t = Thread.currentThread();
+    ClassLoader before = t.getContextClassLoader();
+    t.setContextClassLoader( loader );
+    try {
+      Class<?> c = Class.forName( className, true, loader );
+      if ( !org.pentaho.helix.connector.spi.SourceConnector.class.isAssignableFrom( c ) ) {
+        throw new org.pentaho.helix.connector.spi.ConnectorException(
+          org.pentaho.helix.connector.spi.ConnectorException.Reason.CONFIG, "The connector " + id + "'s class "
+          + className + " is not a SourceConnector" );
+      }
+      return (org.pentaho.helix.connector.spi.SourceConnector) c.getDeclaredConstructor().newInstance();
+    } catch ( ReflectiveOperationException | LinkageError e ) {
+      throw new org.pentaho.helix.connector.spi.ConnectorException(
+        org.pentaho.helix.connector.spi.ConnectorException.Reason.CONFIG, "The connector " + id + " could not be"
+        + " started: " + e.getClass().getSimpleName(), e );
+    } finally {
+      t.setContextClassLoader( before );
+    }
   }
 
   private record Found( ConnectorDescriptor descriptor, String pluginId, Path folder ) { }
