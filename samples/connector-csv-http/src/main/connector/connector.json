@@ -1,0 +1,19 @@
+{
+  "descriptorVersion": 1,
+  "id": "csv-http",
+  "name": "CSV files over HTTP (sample)",
+  "description": "Each table is a CSV file at <base URL>/<table>.csv. The header row names the columns; name:type picks a portable type.",
+  "category": "files",
+  "kind": "native",
+  "native": { "factoryClass": "org.pentaho.helix.samples.csvhttp.CsvHttpConnector" },
+  "properties": [
+    { "name": "url", "label": "Base URL", "type": "string", "required": true },
+    { "name": "tables", "label": "Tables (comma-separated)", "type": "string", "required": true },
+    { "name": "token", "label": "Bearer token", "type": "string", "secret": true, "group": "auth" }
+  ],
+  "auth": [
+    { "id": "token", "label": "Bearer token", "properties": ["token"] },
+    { "id": "none", "label": "No sign-in" }
+  ],
+  "capabilities": ["read", "browse", "test"]
+}

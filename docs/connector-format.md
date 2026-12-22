@@ -103,3 +103,31 @@ connector's own class loader after its `lib/` jars.
 The check runs every time the connectors load. A driver therefore survives a connector upgrade while the new
 descriptor still accepts it; when it no longer does, the connector waits again and says why. The server never
 downloads a driver: `driver.downloadUrl` is only shown to the administrator.
+
+## Native connectors: the connector SPI (CWBA-626)
+
+A source that has no good JDBC driver (REST, files in cloud storage, Kafka, MongoDB, SaaS apps) is a connector with
+`"kind": "native"` and `"native": { "factoryClass": "..." }`. The class implements
+`org.pentaho.helix.connector.spi.SourceConnector` and has a public no-argument constructor. The registry makes one
+instance per loaded connector, in the connector's own class loader (`ConnectorRegistry.Connector.source()`), where
+`org.pentaho.helix.connector.spi` is the only server package the connector sees. Build against `helix-plugin-core` with
+`provided` scope; don't put it in `lib/`.
+
+- `SourceConnector.open(settings, secrets, context)` gives a `ConnectorSession` for one connection. Settings are the
+  descriptor's non-secret properties; secrets come from `SecretResolver` only when asked; `ConnectorContext` gives the
+  timeout and a row cap.
+- `ConnectorSession`: `test()`, `namespaces()`, `tables(namespace)`, `describe(table)`, `read(table, request)` and, for
+  connectors with the `write` capability, `write(table, mode, rows)` with `APPEND`, `REPLACE` or `UPSERT`.
+- Types are a fixed set, `PortableType`: string, integer (`Long`), decimal (`BigDecimal`), double, boolean, date
+  (`LocalDate`), timestamp (`LocalDateTime`), timestamp-tz (`OffsetDateTime`), binary (`byte[]`) and json (a `String`).
+- `ReadRequest` holds the columns, filters (`EQ NE LT LE GT GE IN IS_NULL IS_NOT_NULL`, combined with AND) and a limit.
+  Push down what the source can do; `Rows.apply` does the rest, so every connector gives the same rows.
+- `RowStream` is pulled one row at a time, so a connector reads only as fast as the reader asks (back-pressure).
+  `cancel()` may come from another thread; `Rows.of(schema, iterator, onClose)` runs `onClose` on cancel too, which
+  is how a read blocked on the network is stopped.
+- Every failure is a `ConnectorException` with a `Reason` (CONFIG, AUTH, UNREACHABLE, TIMEOUT, NOT_FOUND, UNSUPPORTED,
+  DATA, CANCELLED, OTHER) and a message that is safe to show and log: no password, token or URL with credentials.
+
+`samples/connector-csv-http` is a complete example: CSV files over HTTP(S) as tables, with a bearer token, typed
+header columns (`amount:decimal`), streaming reads and cancel. Its tests load it through the registry the way the
+server does.

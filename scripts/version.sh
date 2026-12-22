@@ -18,7 +18,7 @@ VERSION_FILE="$ROOT/VERSION"
 
 # Files that carry the version: the project <version> of each pom (the first <version> element, so keep
 # it ahead of any other), and the "version" of each npm package (package.json and package-lock.json).
-POMS=(pom.xml core/pom.xml cli/pom.xml)
+POMS=(pom.xml core/pom.xml cli/pom.xml samples/connector-csv-http/pom.xml)
 NPM_PACKAGES=()
 
 SEMVER='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
