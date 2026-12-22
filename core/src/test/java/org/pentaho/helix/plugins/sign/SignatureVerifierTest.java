@@ -153,7 +153,7 @@ class SignatureVerifierTest {
   void readsAKeyListInPemOrBase64() throws Exception {
     KeyPair a = keys( "p256" ), b = keys( "rsa" );
     String json = "{\"version\":1,\"keys\":["
-      + "{\"id\":\"a\",\"status\":\"active\",\"publicKey\":\"" + pem( a.getPublic() ).replace( "\n", "\\n" ) + "\"},"
+      + "{\"id\":\"a\",\"status\":\"active\",\"publicKey\":\"" + pem( a.getPublic() ).replace( "\r", "" ).replace( "\n", "\\n" ) + "\"},"
       + "{\"id\":\"b\",\"status\":\"retired\",\"publicKey\":\""
       + Base64.getEncoder().encodeToString( b.getPublic().getEncoded() ) + "\"}]}";
     TrustedKeys t = list( json );
