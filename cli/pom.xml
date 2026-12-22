@@ -60,6 +60,11 @@
             </goals>
             <configuration>
               <createDependencyReducedPom>false</createDependencyReducedPom>
+              <!-- The runnable jar (with helix-plugin-core and Jackson) is attached as helix-plugins-all.jar for the
+                   zip; the main artifact stays thin, so a PDI installation can put it in lib/ next to its own
+                   Jackson (CWDI-360). -->
+              <shadedArtifactAttached>true</shadedArtifactAttached>
+              <shadedClassifierName>all</shadedClassifierName>
               <filters>
                 <filter>
                   <artifact>*:*</artifact>
