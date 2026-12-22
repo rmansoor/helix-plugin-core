@@ -1,0 +1,276 @@
+package org.pentaho.helix.plugins.stage;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.pentaho.helix.plugins.stage.StageFixture.CLOCK;
+import static org.pentaho.helix.plugins.stage.StageFixture.pdi;
+import static org.pentaho.helix.plugins.stage.StageFixture.server;
+import static org.pentaho.helix.plugins.stage.StageFixture.stage;
+import static org.pentaho.helix.plugins.stage.StageFixture.tree;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.pentaho.helix.plugins.PackageRefusedException;
+import org.pentaho.helix.plugins.Refusal.Reason;
+import org.pentaho.helix.plugins.stage.Applier.Outcome;
+
+class StageTest {
+
+  @TempDir
+  Path dir;
+
+  Path system;
+  Layout layout;
+
+  @BeforeEach
+  void folders() throws Exception {
+    system = dir.resolve( "system" );
+    Files.createDirectories( system );
+    layout = Layout.server( system );
+  }
+
+  List<Applier.Result> apply() throws Exception {
+    return new Applier( layout, CLOCK ).applyAll();
+  }
+
+  Reason refusal( ThrowingRunnable r ) {
+    PackageRefusedException e = assertThrows( PackageRefusedException.class, r::run );
+    return e.refusals().get( 0 ).reason();
+  }
+
+  interface ThrowingRunnable {
+    void run() throws Exception;
+  }
+
+  JsonNode state() throws Exception {
+    return new StateFile( layout.state() ).read();
+  }
+
+  @Test
+  void nothingStagedTouchesNothing() throws Exception {
+    Path plugins = dir.resolve( "plugins" );
+    Files.createDirectories( plugins );
+    assertTrue( new Applier( Layout.pdi( plugins ), CLOCK ).applyAll().isEmpty() );
+    assertTrue( apply().isEmpty() );
+    assertFalse( Files.exists( plugins.resolve( Layout.ROOT ) ) );
+    assertFalse( Files.exists( system.resolve( Layout.ROOT ) ) );
+  }
+
+  @Test
+  void installAppliesAtTheNextStartOnly() throws Exception {
+    Stager.Staged s = stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.INSTALL );
+    assertEquals( "1.0.0", s.version() );
+    assertFalse( Files.exists( system.resolve( "demo" ) ), "nothing live changes when staging" );
+    assertTrue( Files.exists( layout.action( "demo" ) ) );
+    assertEquals( 1, new Stager( layout, CLOCK ).pending().size() );
+
+    List<Applier.Result> r = apply();
+    assertEquals( List.of( new Applier.Result( "demo", Action.INSTALL, Outcome.APPLIED, "1.0.0", null ) ), r );
+    assertEquals( "1.0.0", Files.readString( system.resolve( "demo/version.txt" ) ) );
+    assertFalse( Files.exists( layout.action( "demo" ) ) );
+    assertFalse( Files.exists( layout.pending( "demo" ) ) );
+    assertFalse( Files.exists( layout.journal() ) );
+    assertEquals( "1.0.0", new Stager( layout, CLOCK ).installed( "demo" ).orElseThrow().version().toString() );
+    assertEquals( "1.0.0", state().path( "plugins" ).path( "demo" ).path( "version" ).asText() );
+    assertEquals( "admin", state().path( "plugins" ).path( "demo" ).path( "installedBy" ).asText() );
+    assertTrue( apply().isEmpty(), "applied once" );
+  }
+
+  @Test
+  void upgradeKeepsThePreviousVersionAndCarriesSettingsAndData() throws Exception {
+    stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.INSTALL );
+    apply();
+    Files.writeString( system.resolve( "demo/settings.xml" ), "<settings>mine</settings>" );
+    Files.createDirectories( system.resolve( "demo/uploads" ) );
+    Files.writeString( system.resolve( "demo/uploads/a.csv" ), "a,b" );
+
+    stage( layout, dir, server( "demo", "1.1.0" ), "demo", "1.1.0", Action.UPGRADE );
+    assertEquals( "1.0.0", Files.readString( system.resolve( "demo/version.txt" ) ) );
+    apply();
+
+    assertEquals( "1.1.0", Files.readString( system.resolve( "demo/version.txt" ) ) );
+    assertEquals( "<settings>mine</settings>", Files.readString( system.resolve( "demo/settings.xml" ) ) );
+    assertEquals( "a,b", Files.readString( system.resolve( "demo/uploads/a.csv" ) ) );
+    assertEquals( "1.0.0", Files.readString( layout.previous( "demo" ).resolve( "version.txt" ) ) );
+    assertTrue( Files.exists( layout.previousManifest( "demo" ) ) );
+    assertEquals( "1.1.0", state().path( "plugins" ).path( "demo" ).path( "version" ).asText() );
+  }
+
+  @Test
+  void stagingRefusals() throws Exception {
+    assertEquals( Reason.MISSING_PLUGIN, refusal( () -> stage( layout, dir, server( "demo", "1.0.0" ), "demo",
+      "1.0.0", Action.UPGRADE ) ) );
+    stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.INSTALL );
+    assertEquals( Reason.CLASH, refusal( () -> stage( layout, dir, server( "demo", "1.0.1" ), "demo", "1.0.1",
+      Action.INSTALL ) ), "a change is already waiting" );
+    apply();
+    assertEquals( Reason.CLASH, refusal( () -> stage( layout, dir, server( "demo", "1.1.0" ), "demo", "1.1.0",
+      Action.INSTALL ) ) );
+    assertEquals( Reason.CLASH, refusal( () -> stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0",
+      Action.UPGRADE ) ) );
+    assertEquals( Reason.CLASH, refusal( () -> stage( layout, dir, server( "demo", "0.9.0" ), "demo", "0.9.0",
+      Action.UPGRADE ) ), "older, and not the kept previous version" );
+    assertEquals( Reason.BAD_MANIFEST, refusal( () -> stage( layout, dir, pdi( "pd", "pd-folder", "1.0.0" ), "pd",
+      "1.0.0", Action.INSTALL ) ), "a PDI-only package on a server" );
+    assertEquals( Reason.MISSING_PLUGIN, refusal( () -> new Stager( layout, CLOCK ).stageRollback( "demo", "a" ) ) );
+    assertEquals( Reason.MISSING_PLUGIN, refusal( () -> new Stager( layout, CLOCK ).stageRemove( "nope", false,
+      "a" ) ) );
+  }
+
+  @Test
+  void goingBackIsAllowedOnlyToTheKeptVersion() throws Exception {
+    stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.INSTALL );
+    apply();
+    stage( layout, dir, server( "demo", "1.1.0" ), "demo", "1.1.0", Action.UPGRADE );
+    apply();
+    stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.UPGRADE );
+    apply();
+    assertEquals( "1.0.0", Files.readString( system.resolve( "demo/version.txt" ) ) );
+  }
+
+  @Test
+  void rollbackSwapsWithTheKeptVersionAndBackAgain() throws Exception {
+    stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.INSTALL );
+    apply();
+    Files.writeString( system.resolve( "demo/settings.xml" ), "<settings>for 1.0</settings>" );
+    stage( layout, dir, server( "demo", "2.0.0" ), "demo", "2.0.0", Action.UPGRADE );
+    apply();
+    Files.writeString( system.resolve( "demo/settings.xml" ), "<settings>for 2.0</settings>" );
+
+    new Stager( layout, CLOCK ).stageRollback( "demo", "admin" );
+    assertEquals( List.of( new Applier.Result( "demo", Action.ROLLBACK, Outcome.APPLIED, "1.0.0", null ) ), apply() );
+    assertEquals( "1.0.0", Files.readString( system.resolve( "demo/version.txt" ) ) );
+    assertEquals( "<settings>for 1.0</settings>", Files.readString( system.resolve( "demo/settings.xml" ) ),
+      "the previous version's settings come back with it" );
+    assertEquals( "2.0.0", Files.readString( layout.previous( "demo" ).resolve( "version.txt" ) ) );
+    assertEquals( "1.0.0", state().path( "plugins" ).path( "demo" ).path( "version" ).asText() );
+    assertEquals( 64, state().path( "plugins" ).path( "demo" ).path( "sha256" ).asText().length() );
+
+    new Stager( layout, CLOCK ).stageRollback( "demo", "admin" );
+    apply();
+    assertEquals( "2.0.0", Files.readString( system.resolve( "demo/version.txt" ) ) );
+    assertEquals( "<settings>for 2.0</settings>", Files.readString( system.resolve( "demo/settings.xml" ) ) );
+  }
+
+  @Test
+  void removeKeepsDataUnlessAskedAndCanBeRolledBack() throws Exception {
+    stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.INSTALL );
+    apply();
+    Files.createDirectories( system.resolve( "demo/uploads" ) );
+    Files.writeString( system.resolve( "demo/uploads/a.csv" ), "a,b" );
+    Files.createDirectories( system.resolve( "demo-secrets" ) );
+    Files.writeString( system.resolve( "demo-secrets/key" ), "s" );
+
+    new Stager( layout, CLOCK ).stageRemove( "demo", false, "admin" );
+    apply();
+    assertFalse( Files.exists( system.resolve( "demo" ) ) );
+    assertTrue( Files.exists( system.resolve( "demo-secrets/key" ) ) );
+    assertTrue( state().path( "plugins" ).path( "demo" ).isMissingNode() );
+
+    // installing again finds the data
+    stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.INSTALL );
+    apply();
+    assertEquals( "a,b", Files.readString( system.resolve( "demo/uploads/a.csv" ) ) );
+
+    new Stager( layout, CLOCK ).stageRemove( "demo", true, "admin" );
+    apply();
+    assertFalse( Files.exists( system.resolve( "demo-secrets" ) ) );
+    assertFalse( Files.exists( layout.previous( "demo" ).resolve( "uploads" ) ) );
+    assertTrue( Files.exists( layout.previous( "demo" ).resolve( "version.txt" ) ), "code is kept for a roll back" );
+
+    new Stager( layout, CLOCK ).stageRollback( "demo", "admin" );
+    apply();
+    assertEquals( "1.0.0", Files.readString( system.resolve( "demo/version.txt" ) ) );
+  }
+
+  @Test
+  void removeIsRefusedWhileAnotherPluginNeedsIt() throws Exception {
+    stage( layout, dir, server( "base", "1.0.0" ), "base", "1.0.0", Action.INSTALL );
+    var user = new org.pentaho.helix.plugins.pkg.TestPackages();
+    user.text( "helix-plugin.json", "{\"manifestVersion\":1,\"id\":\"user\",\"name\":\"user\",\"version\":\"1.0.0\","
+      + "\"vendor\":\"Test\",\"kind\":\"server\",\"license\":\"none\",\"requires\":{\"helix\":\"*\","
+      + "\"plugins\":[{\"id\":\"base\",\"version\":\"^1.0.0\"}]}}" );
+    user.text( "server/plugin.xml", "<plugin/>" );
+    user.text( "sbom.json", "{}" );
+    stage( layout, dir, user, "user", "1.0.0", Action.INSTALL );
+    apply();
+    PackageRefusedException e = assertThrows( PackageRefusedException.class,
+      () -> new Stager( layout, CLOCK ).stageRemove( "base", false, "admin" ) );
+    assertTrue( e.getMessage().contains( "user needs it" ), e.getMessage() );
+  }
+
+  @Test
+  void cancelDropsAWaitingChange() throws Exception {
+    stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.INSTALL );
+    assertTrue( new Stager( layout, CLOCK ).cancel( "demo", "admin" ) );
+    assertFalse( new Stager( layout, CLOCK ).cancel( "demo", "admin" ) );
+    assertTrue( apply().isEmpty() );
+    assertFalse( Files.exists( system.resolve( "demo" ) ) );
+    assertEquals( "cancel", state().path( "history" ).get( 1 ).path( "action" ).asText() );
+  }
+
+  @Test
+  void pdiFolderUsesTheManifestsFolderNameAndHidesFromKettle() throws Exception {
+    Path plugins = dir.resolve( "plugins" );
+    Files.createDirectories( plugins );
+    Layout pdiLayout = Layout.pdi( plugins );
+    stage( pdiLayout, dir, pdi( "cdc", "cdc-plugin", "1.0.0" ), "cdc", "1.0.0", Action.INSTALL );
+    assertTrue( Files.exists( plugins.resolve( Layout.ROOT ).resolve( Layout.KETTLE_IGNORE ) ) );
+    new Applier( pdiLayout, CLOCK ).applyAll();
+    assertEquals( "jar 1.0.0", Files.readString( plugins.resolve( "cdc-plugin/cdc-plugin.jar" ) ) );
+    stage( pdiLayout, dir, pdi( "cdc", "cdc-plugin", "1.1.0" ), "cdc", "1.1.0", Action.UPGRADE );
+    new Applier( pdiLayout, CLOCK ).applyAll();
+    assertEquals( "1.1.0", Files.readString( plugins.resolve( "cdc-plugin/version.txt" ) ) );
+    assertEquals( "1.0.0", Files.readString( pdiLayout.previous( "cdc" ).resolve( "version.txt" ) ) );
+    assertEquals( Reason.BAD_MANIFEST, refusal( () -> stage( pdiLayout, dir, server( "demo", "1.0.0" ), "demo",
+      "1.0.0", Action.INSTALL ) ), "a server-only package in PDI" );
+  }
+
+  @Test
+  void aFailedChangeIsUndoneAndKeptWhileTheOthersApply() throws Exception {
+    stage( layout, dir, server( "aaa", "1.0.0" ), "aaa", "1.0.0", Action.INSTALL );
+    stage( layout, dir, server( "bbb", "1.0.0" ), "bbb", "1.0.0", Action.INSTALL );
+    // someone copies a folder in by hand after staging: the install finds it in the way
+    Files.createDirectories( system.resolve( "aaa" ) );
+    Files.writeString( system.resolve( "aaa/by-hand.txt" ), "x" );
+    List<Applier.Result> r = apply();
+    assertEquals( Outcome.APPLIED, r.stream().filter( x -> x.id().equals( "bbb" ) ).findFirst().orElseThrow()
+      .outcome() );
+    Applier.Result a = r.stream().filter( x -> x.id().equals( "aaa" ) ).findFirst().orElseThrow();
+    assertEquals( Outcome.FAILED, a.outcome() );
+    assertTrue( a.message().contains( "in the way" ), a.message() );
+    assertEquals( "x", Files.readString( system.resolve( "aaa/by-hand.txt" ) ), "the folder in the way is untouched" );
+    assertFalse( Files.exists( layout.action( "aaa" ) ) );
+    assertEquals( 1, Files.list( layout.failed() ).count() );
+    assertTrue( apply().isEmpty(), "a failed change is not tried again at every start" );
+    boolean recorded = false;
+    for ( JsonNode e : state().path( "history" ) ) {
+      recorded |= e.path( "action" ).asText().equals( "apply-failed" ) && e.path( "id" ).asText().equals( "aaa" );
+    }
+    assertTrue( recorded );
+  }
+
+  @Test
+  void anUnreadableActionFileFailsOnlyThatPlugin() throws Exception {
+    stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.INSTALL );
+    Files.writeString( layout.action( "demo" ), "{ not json" );
+    List<Applier.Result> r = apply();
+    assertEquals( Outcome.FAILED, r.get( 0 ).outcome() );
+    assertFalse( Files.exists( system.resolve( "demo" ) ) );
+  }
+
+  @Test
+  void leftoversFromAStagingCutOffAreCleanedUp() throws Exception {
+    stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.INSTALL );
+    Files.createDirectories( layout.pending().resolve( ".stage-x-123" ) );
+    apply();
+    assertFalse( Files.exists( layout.pending().resolve( ".stage-x-123" ) ) );
+  }
+}

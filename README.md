@@ -11,6 +11,7 @@ What it does, story by story:
 | Read, check and resolve packages: checksums, safe unpacking, requirements, clashes | CWBA-552 | planned |
 | Verify package signatures offline against a list of trusted keys; CI signing action | CWBA-553 | [docs/signing.md](docs/signing.md) |
 | Build packages reproducibly; CI action `build-hpk` | CWDI-359 | [docs/package-format.md](docs/package-format.md#building-a-package-cwdi-359) |
+| Stage changes and apply them at the next start: journal, lock, finish after a crash (server and PDI) | CWBA-558, CWDI-361 | [docs/staging.md](docs/staging.md) |
 | `helix-plugins` command line (offline mode) | CWBA-564 | planned |
 
 Java 17, no dependency on the Pentaho platform or Kettle. Each push to `main` publishes the SNAPSHOT to this repository's GitHub Packages registry (`org.pentaho.helix:helix-plugin-core`).
