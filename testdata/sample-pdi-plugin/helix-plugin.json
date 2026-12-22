@@ -1,0 +1,17 @@
+{
+  "manifestVersion": 1,
+  "id": "sample-pdi-plugin",
+  "name": "Sample PDI plugin",
+  "version": "0.0.0",
+  "vendor": "Helix",
+  "description": "Used by CI to test the build-hpk action. Not a real plugin.",
+  "kind": "pdi",
+  "license": "none",
+  "requires": {
+    "kettle": ["9.4", "10.1", "11.1"],
+    "java": 11
+  },
+  "provides": {
+    "steps": ["SampleStep"]
+  }
+}
