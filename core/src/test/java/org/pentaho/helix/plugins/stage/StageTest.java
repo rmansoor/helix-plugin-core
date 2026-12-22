@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.pentaho.helix.plugins.PackageRefusedException;
 import org.pentaho.helix.plugins.Refusal.Reason;
+import org.pentaho.helix.plugins.pkg.TestPackages;
 import org.pentaho.helix.plugins.stage.Applier.Outcome;
 
 class StageTest {
@@ -119,6 +120,15 @@ class StageTest {
       Action.UPGRADE ) ), "older, and not the kept previous version" );
     assertEquals( Reason.BAD_MANIFEST, refusal( () -> stage( layout, dir, pdi( "pd", "pd-folder", "1.0.0" ), "pd",
       "1.0.0", Action.INSTALL ) ), "a PDI-only package on a server" );
+    TestPackages library = new TestPackages();
+    library.text( "helix-plugin.json", "{\"manifestVersion\":1,\"id\":\"lib\",\"name\":\"Lib\",\"version\":\"1.0.0\","
+      + "\"vendor\":\"Test\",\"kind\":\"library\",\"license\":\"none\",\"requires\":{\"helix\":\"*\"}}" );
+    library.text( "sbom.json", "{\"bomFormat\":\"CycloneDX\",\"specVersion\":\"1.5\",\"components\":[]}" );
+    PackageRefusedException e = assertThrows( PackageRefusedException.class,
+      () -> stage( layout, dir, library, "lib", "1.0.0", Action.INSTALL ) );
+    assertEquals( Reason.BAD_MANIFEST, e.refusals().get( 0 ).reason() );
+    String why = e.refusals().get( 0 ).message();
+    assertTrue( why.contains( "a library: the plugins that use it carry their own copy" ), why );
     assertEquals( Reason.MISSING_PLUGIN, refusal( () -> new Stager( layout, CLOCK ).stageRollback( "demo", "a" ) ) );
     assertEquals( Reason.MISSING_PLUGIN, refusal( () -> new Stager( layout, CLOCK ).stageRemove( "nope", false,
       "a" ) ) );

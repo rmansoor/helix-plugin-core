@@ -36,7 +36,7 @@ for each kind are in [examples/](../examples).
 | `id` | `^[a-z][a-z0-9-]{1,63}$`. It is also the folder name: `system/<id>/` on the server. |
 | `name`, `vendor`, `description` | Shown on the Plugins page. |
 | `version` | Semantic version (`0.1.0`, `1.2.0-rc.1`). |
-| `kind` | `server`, `pdi`, `both` (a server part and a PDI part) or `library` (shared code). |
+| `kind` | `server`, `pdi`, `both` (a server part and a PDI part) or `library` (shared code). A library with no part for the installation (studio-common has none) installs nothing: the plugins that use it carry their own copy and list it in `provides.bundles`, not in `requires.plugins`, so they install on their own. |
 | `license` | The license id that unlocks the plugin (`helix.studio-reporting`, `plugin.cdc`) or `none`. |
 | `requires.helix` | Helix versions it runs on, a range. Required for `server` and `both`. |
 | `requires.kettle` | Kettle lines its PDI part is built for (`["10.1", "11.1"]`). Required for `pdi` and `both`. |
@@ -74,7 +74,7 @@ Checked against the plugins as installed on a Helix server and in their reposito
 | analytics-studio | server | helix; mondrian (to confirm in CWBA-569) | content type `xview`; bundles studio-common | data `system/studio-secrets` (secret) |
 | studio-dashboards | server | helix | content type `xboard`; bundles studio-common | settings `settings.xml`; data `system/studio-dashboards-settings` |
 | studio-models | server | helix; pentaho-metadata, mondrian (to confirm in CWBA-569) | menus; bundles studio-common | data `system/studio-secrets` (secret) |
-| studio-pipelines | both | helix; kettle 11.1; plugin studio-common | content types `ktr`, `kjb` | data `system/studio-secrets` (secret) |
+| studio-pipelines | both | helix; kettle 11.1 | content types `ktr`, `kjb`; bundles studio-common | data `system/studio-secrets` (secret) |
 | studio-common | library | helix | (bundled by the five above) | |
 | helix-sso | server, `safety: sign-in` | helix | admin tab `sso`, REST `/plugin/helix-sso/api` | settings `sso.properties` |
 | helix-tray | both (Carte worker plugin) | helix; kettle 10.1, 11.1 | admin tab `tray` | settings `tray.properties` |
