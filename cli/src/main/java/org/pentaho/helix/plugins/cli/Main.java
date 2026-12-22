@@ -16,7 +16,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 import org.pentaho.helix.plugins.HelixPluginCore;
@@ -32,6 +34,8 @@ import org.pentaho.helix.plugins.stage.Applier;
 import org.pentaho.helix.plugins.stage.Layout;
 import org.pentaho.helix.plugins.stage.PluginLock;
 import org.pentaho.helix.plugins.stage.Stager;
+import org.pentaho.helix.plugins.wanted.WantedPlan;
+import org.pentaho.helix.plugins.wanted.WantedState;
 
 /**
  * {@code helix-plugins} and {@code pdi-plugins}. Offline mode (CWBA-564, CWDI-360) changes the plugin folders of a
@@ -67,6 +71,7 @@ public final class Main {
     "  rollback <id>               stage putting the kept previous version back",
     "  cancel <id>                 drop a waiting change",
     "  plan                        show what the next start will apply",
+    "  plan <plugins.yaml>         show what it takes to match a wanted-state file; changes nothing",
     "  apply                       apply waiting changes now; only while nothing runs from the installation",
     "",
     "options: --json  --yes (no questions)  --kettle-line <9.4|10.1|11.1> (pdi-plugins)",
@@ -215,7 +220,8 @@ public final class Main {
       r.json.put( "kind", inst.isPdi() ? "pdi" : "server" );
       code = switch ( command ) {
         case "list" -> list( inst, r );
-        case "status", "plan" -> status( inst, r, command.equals( "plan" ) );
+        case "plan" -> a.words.size() > 1 ? wantedPlan( inst, r, Path.of( a.words.get( 1 ) ) ) : status( inst, r, true );
+        case "status" -> status( inst, r, false );
         case "verify" -> verify( inst, r, file( a ) );
         case "install" -> stage( inst, r, a, Action.INSTALL );
         case "upgrade" -> stage( inst, r, a, Action.UPGRADE );
@@ -349,6 +355,55 @@ public final class Main {
     }
     if ( waiting == 0 && !unfinished ) {
       r.line( "Nothing waiting for the next start." );
+      return NOTHING_TO_DO;
+    }
+    return DONE;
+  }
+
+  /** What a wanted-state file (CWBA-566) would change here; nothing is changed. */
+  private int wantedPlan( Installation inst, Report r, Path file ) throws IOException, Refused {
+    WantedState wanted;
+    try {
+      wanted = WantedState.read( file );
+    } catch ( WantedState.Invalid e ) {
+      throw new Refused( ERROR, e.getMessage() );
+    }
+    Stager stager = new Stager( inst.layout, clock );
+    List<Manifest> installed = stager.installed();
+    Set<String> managed = new HashSet<>();
+    installed.forEach( m -> managed.add( inst.layout.folderName( m ) ) );
+    Set<String> builtIn = new HashSet<>();
+    try ( Stream<Path> s = Files.list( inst.layout.base() ) ) {
+      s.filter( p -> Files.isDirectory( p, LinkOption.NOFOLLOW_LINKS ) ).map( p -> p.getFileName().toString() )
+        .filter( n -> !n.startsWith( "." ) && !managed.contains( n ) ).forEach( builtIn::add );
+    }
+    Set<String> pending = new HashSet<>();
+    stager.pending().forEach( c -> pending.add( c.id() ) );
+    List<WantedPlan.Available> available = wanted.packages().isPresent()
+      ? WantedPlan.scan( wanted.packages().get() ) : List.of();
+    WantedPlan plan = WantedPlan.compute( wanted, installed, builtIn, pending, id -> false, available );
+    r.json.put( "file", file.toAbsolutePath().normalize().toString() );
+    r.json.put( "removeOthers", wanted.removeOthers() );
+    ArrayNode steps = r.json.putArray( "steps" );
+    for ( WantedPlan.Step st : plan.steps() ) {
+      ObjectNode o = steps.addObject();
+      o.put( "kind", st.kind().json() );
+      o.put( "id", st.id() );
+      o.put( "from", st.from() );
+      o.put( "to", st.to() );
+      o.put( "package", st.pkg() == null ? null : st.pkg().toString() );
+      o.put( "message", st.message() );
+      if ( st.kind() != WantedPlan.Kind.KEEP ) {
+        r.line( String.format( "%-8s %-32s %s", st.kind().json(), st.id(), ( st.from() == null ? "" : st.from() )
+          + ( st.to() == null ? "" : ( st.from() == null ? "" : " -> " ) + st.to() ) + ( st.message() == null ? ""
+          : "  (" + st.message() + ")" ) ) );
+      }
+    }
+    if ( !plan.problems().isEmpty() ) {
+      return REQUIREMENT;
+    }
+    if ( plan.changes().isEmpty() ) {
+      r.line( "Everything in " + file.getFileName() + " is in place." );
       return NOTHING_TO_DO;
     }
     return DONE;

@@ -143,7 +143,12 @@ final class Online {
     r.json.put( "account", c.account() );
     return switch ( command ) {
       case "list" -> list( r );
-      case "status", "plan" -> status( r );
+      case "status", "plan" -> {
+        if ( a.words.size() > 1 ) {
+          throw new IllegalArgumentException( "plan <plugins.yaml> works on the installation's folders: use --server" );
+        }
+        yield status( r );
+      }
       case "verify" -> verify( r, Main.file( a ) );
       case "install", "upgrade" -> stage( r, a, command, ask );
       case "remove" -> remove( r, a, ask );

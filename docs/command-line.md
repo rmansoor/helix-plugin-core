@@ -37,6 +37,9 @@ holds. A PDI installation puts the thin jar and helix-plugin-core in `data-integ
 
 `install <id>@<version>` needs the catalog and is refused offline.
 
+`plan <plugins.yaml>` shows what it takes to match a wanted-state file (docs/wanted-state.md) and changes nothing:
+exit 0 changes, 2 everything in place, 4 something can't be matched.
+
 ## Exit codes
 
 0 done, 1 error (bad arguments, an unanswered question, an apply that failed), 2 nothing to do, 3 restart needed,

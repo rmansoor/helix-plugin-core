@@ -153,6 +153,43 @@ class MainTest {
   }
 
   @Test
+  void planShowsWhatAWantedStateFileWouldChange() throws Exception {
+    allowUnsigned( system );
+    assertEquals( Main.RESTART_NEEDED, run( "--server", system.toString(), "install",
+      serverPkg( "demo", "1.0.0", "" ).toString(), "--yes" ) );
+    assertEquals( Main.DONE, run( "--server", system.toString(), "apply" ) );
+    Files.createDirectories( system.resolve( "cda" ) );
+    serverPkg( "demo", "1.1.0", "" );
+    serverPkg( "extra", "2.0.0", "" );
+    Path yaml = dir.resolve( "plugins.yaml" );
+    Files.writeString( yaml, "packages: pkgs\nplugins:\n  demo: 1.1.x\n  extra: ^2.0.0\n  cda: '*'\n" );
+    JsonNode j = json( "--server", system.toString(), "plan", yaml.toString() );
+    assertEquals( Main.DONE, j.path( "exitCode" ).asInt(), j.toString() );
+    assertEquals( "[\"keep cda\",\"upgrade demo\",\"install extra\"]", stepsOf( j ) );
+    assertFalse( Files.exists( system.resolve( Layout.ROOT ).resolve( "pending/demo.json" ) ), "plan changes nothing" );
+
+    Files.writeString( yaml, "packages: pkgs\nplugins:\n  demo: 1.0.x\n  missing: '*'\n" );
+    j = json( "--server", system.toString(), "plan", yaml.toString() );
+    assertEquals( Main.REQUIREMENT, j.path( "exitCode" ).asInt() );
+    assertEquals( "[\"keep demo\",\"problem missing\"]", stepsOf( j ) );
+
+    Files.writeString( yaml, "plugins:\n  demo: 1.0.0\n" );
+    assertEquals( Main.NOTHING_TO_DO, run( "--server", system.toString(), "plan", yaml.toString() ) );
+    Files.writeString( yaml, "plugin:\n  demo: 1.0.0\n" );
+    assertEquals( Main.ERROR, run( "--server", system.toString(), "plan", yaml.toString() ) );
+    assertTrue( stderr.contains( "unknown key 'plugin'" ), stderr );
+  }
+
+  static String stepsOf( JsonNode j ) {
+    StringBuilder b = new StringBuilder( "[" );
+    for ( JsonNode s : j.path( "steps" ) ) {
+      b.append( b.length() > 1 ? "," : "" ).append( '"' ).append( s.path( "kind" ).asText() ).append( ' ' )
+        .append( s.path( "id" ).asText() ).append( '"' );
+    }
+    return b.append( "]" ).toString();
+  }
+
+  @Test
   void usageAndBadArguments() {
     assertEquals( Main.ERROR, run() );
     assertEquals( Main.DONE, run( "--help" ) );
