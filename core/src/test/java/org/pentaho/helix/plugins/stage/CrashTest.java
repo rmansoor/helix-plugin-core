@@ -47,7 +47,7 @@ class CrashTest {
   /** Prepares a system folder with {@code scenario} staged. */
   static void prepare( Path dir, Path system, Scenario scenario ) throws Exception {
     Layout layout = Layout.server( system );
-    Path pkgs = dir.resolve( "pkgs-" + system.getFileName() );
+    Path pkgs = dir.resolve( "pkgs" );
     Files.createDirectories( pkgs );
     if ( scenario == Scenario.INSTALL ) {
       stage( layout, pkgs, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.INSTALL );

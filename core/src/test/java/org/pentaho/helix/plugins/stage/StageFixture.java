@@ -52,7 +52,12 @@ final class StageFixture {
 
   static Stager.Staged stage( Layout layout, Path dir, TestPackages p, String id, String version, Action action )
     throws IOException, PackageRefusedException {
-    Path f = p.write( dir, id + "-" + version + ".hpk" );
+    // written once per folder: zip entries carry the time they were written, and the crash tests compare the
+    // package checksum recorded in state.json across runs
+    Path f = dir.resolve( id + "-" + version + ".hpk" );
+    if ( !Files.exists( f ) ) {
+      p.write( dir, id + "-" + version + ".hpk" );
+    }
     try ( PluginPackage pkg = PluginPackage.open( f ) ) {
       return new Stager( layout, CLOCK ).stage( pkg, UNSIGNED, action, "admin", "file:" + f.getFileName() );
     }
