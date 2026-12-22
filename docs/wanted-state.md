@@ -61,3 +61,23 @@ JSON. Exit codes:
 - Versions are text. Write `"1.2"` in quotes, since YAML would read 1.2 as a number.
 - The file may be at most 256 KB.
 - Duplicate keys and recursive aliases are refused.
+
+## Offline bundles (CWBA-567)
+
+For a site without internet, make a bundle where the packages are, and copy one file across:
+
+```
+helix-plugins bundle --for plugins.yaml --out bundle.zip                       # where the packages are
+helix-plugins --server <pentaho-solutions/system> install --bundle bundle.zip --yes   # on the server
+```
+
+- **Contents:** `bundle` puts the newest package in range of every listed plugin into the zip, with the file itself
+  (its `packages:` pointing into the bundle) and `bundle.json` (each package's SHA-256). If a plugin has no package,
+  no bundle is written (exit 4).
+- **Installing:** `install --bundle` checks every package against `bundle.json` before anything is staged.
+  - Changed, unlisted or missing packages, and entries outside the bundle, are refused (exit 5).
+  - It then stages the installs and upgrades the bundle's `plugins.yaml` needs.
+  - Each package's signature is checked as for any other install, against this installation's trusted keys.
+  - It doesn't remove plugins; `remove-others` applies through the server's own `plugins.yaml`.
+- **For a server that should match the bundle at every start:** unzip the bundle next to the server and point
+  `HELIX_PLUGINS_FILE` at its `plugins.yaml`.
