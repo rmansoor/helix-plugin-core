@@ -72,7 +72,7 @@ public final class ManifestReader {
       root = JSON.readTree( bytes );
     } catch ( IOException e ) {
       throw new PackageRefusedException( Reason.BAD_MANIFEST,
-        "helix-plugin.json is not valid JSON: " + e.getOriginalMessage() );
+        "helix-plugin.json is not valid JSON: " + ( e instanceof com.fasterxml.jackson.core.JsonProcessingException j ? j.getOriginalMessage() : e.getMessage() ) );
     }
     return read( root );
   }
