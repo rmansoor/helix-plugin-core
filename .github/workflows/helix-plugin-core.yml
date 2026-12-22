@@ -86,7 +86,9 @@ jobs:
         run: |
           mkdir -p dist
           cp core/target/helix-plugin-core.jar "dist/helix-plugin-core-$VERSION.jar"
-          (cd dist && sha256sum "helix-plugin-core-$VERSION.jar" > "helix-plugin-core-$VERSION.jar.sha256")
+          cp "cli/target/helix-plugins-$VERSION.zip" dist/
+          (cd dist && sha256sum "helix-plugin-core-$VERSION.jar" > "helix-plugin-core-$VERSION.jar.sha256" \
+            && sha256sum "helix-plugins-$VERSION.zip" > "helix-plugins-$VERSION.zip.sha256")
           printf '| Built from | |\n|---|---|\n| helix-plugin-core | %s (%s) |\n| Java | 17 |\n' "$VERSION" "$GITHUB_SHA" > dist/build-info.md
 
       - uses: actions/upload-artifact@v4
@@ -192,7 +194,7 @@ jobs:
           gh release delete snapshot --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes 2>/dev/null || true
           for attempt in 1 2 3; do
             gh release create snapshot --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
-              --title "helix-plugin-core $VERSION" --notes-file notes.md out/*.jar out/*.sha256 && exit 0
+              --title "helix-plugin-core $VERSION" --notes-file notes.md out/*.jar out/*.zip out/*.sha256 && exit 0
             sleep 10
           done
           exit 1

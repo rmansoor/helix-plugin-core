@@ -1,0 +1,15 @@
+#!/bin/sh
+# pdi-plugins: the Plugin Manager command line for a PDI installation (CWDI-360); helix-plugins with --pdi.
+# The plugins folder: --pdi <folder>, else $PDI_HOME/plugins, else ./plugins when run from data-integration.
+DIR=$(cd "$(dirname "$0")/.." && pwd)
+JAVA="${JAVA_HOME:+$JAVA_HOME/bin/}java"
+case " $* " in
+  *" --pdi "*) exec "$JAVA" -jar "$DIR/lib/helix-plugins.jar" "$@" ;;
+esac
+home="${PDI_HOME:-}"
+if [ -z "$home" ] && [ -d ./plugins ] && [ -f ./spoon.sh ]; then home=.; fi
+if [ -z "$home" ]; then
+  echo "pdi-plugins: give --pdi <data-integration/plugins>, set PDI_HOME, or run it from data-integration" >&2
+  exit 1
+fi
+exec "$JAVA" -jar "$DIR/lib/helix-plugins.jar" --pdi "$home/plugins" "$@"

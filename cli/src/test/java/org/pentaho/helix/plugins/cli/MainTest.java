@@ -1,0 +1,333 @@
+package org.pentaho.helix.plugins.cli;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
+import java.io.PrintStream;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.Signature;
+import java.security.spec.ECGenParameterSpec;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Base64;
+import java.util.Optional;
+import java.util.jar.Attributes;
+import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.pentaho.helix.plugins.pkg.TestPackages;
+import org.pentaho.helix.plugins.stage.Layout;
+
+/** The command line end to end on folders made for each test. Keys are made at run time. */
+class MainTest {
+
+  static final Clock CLOCK = Clock.fixed( Instant.parse( "2026-12-22T10:00:00Z" ), ZoneOffset.UTC );
+
+  @TempDir
+  Path dir;
+
+  Path system;
+  Path plugins;
+  String running;
+  String stdout;
+  String stderr;
+  boolean terminal;
+  String typed = "";
+
+  @BeforeEach
+  void folders() throws Exception {
+    system = dir.resolve( "pentaho-server/pentaho-solutions/system" );
+    Files.createDirectories( system );
+    plugins = dir.resolve( "data-integration/plugins" );
+    Files.createDirectories( plugins );
+    Files.createDirectories( dir.resolve( "pkgs" ) );
+    provides( system, "1.0.0" );
+  }
+
+  /** What the server build writes (CWBA-554). */
+  static void provides( Path system, String helix ) throws Exception {
+    Files.createDirectories( system.resolve( Layout.ROOT ) );
+    Files.writeString( system.resolve( Layout.ROOT ).resolve( "provides.json" ), "{\"schema\":1,\"product\":"
+      + "\"helix-server\",\"helix\":\"" + helix + "\",\"platform\":\"11.1.0.0\",\"kettle\":\"11.1.0.0\","
+      + "\"libraries\":[]}" );
+  }
+
+  int run( String... args ) {
+    ByteArrayOutputStream o = new ByteArrayOutputStream();
+    ByteArrayOutputStream e = new ByteArrayOutputStream();
+    Main m = new Main( new PrintStream( o, true, StandardCharsets.UTF_8 ), new PrintStream( e, true,
+      StandardCharsets.UTF_8 ), CLOCK, home -> Optional.ofNullable( running ), terminal,
+      new BufferedReader( new StringReader( typed ) ) );
+    int code = m.run( args );
+    stdout = o.toString( StandardCharsets.UTF_8 );
+    stderr = e.toString( StandardCharsets.UTF_8 );
+    return code;
+  }
+
+  JsonNode json( String... args ) throws Exception {
+    String[] all = new String[ args.length + 1 ];
+    System.arraycopy( args, 0, all, 0, args.length );
+    all[ args.length ] = "--json";
+    int code = run( all );
+    JsonNode j = new ObjectMapper().readTree( stdout );
+    assertEquals( code, j.path( "exitCode" ).asInt() );
+    return j;
+  }
+
+  void allowUnsigned( Path base ) throws Exception {
+    Files.createDirectories( base.resolve( Layout.ROOT ) );
+    Files.writeString( base.resolve( Layout.ROOT ).resolve( Installation.SETTINGS ), "allow-unsigned=true\n" );
+  }
+
+  Path write( TestPackages p, String id, String version ) throws Exception {
+    return p.write( dir.resolve( "pkgs" ), id + "-" + version + ".hpk" );
+  }
+
+  Path serverPkg( String id, String version, String extra ) throws Exception {
+    TestPackages p = new TestPackages();
+    p.text( "helix-plugin.json", "{\"manifestVersion\":1,\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"version\":\""
+      + version + "\",\"vendor\":\"Test\",\"kind\":\"server\",\"license\":\"none\","
+      + "\"requires\":{\"helix\":\">=1.0.0 <2.0.0\"}" + extra + "}" );
+    p.text( "server/plugin.xml", "<plugin/>" );
+    p.text( "server/version.txt", version );
+    p.text( "sbom.json", "{}" );
+    return write( p, id, version );
+  }
+
+  Path pdiPkg( String id, String version, String lines, KeyPair signer ) throws Exception {
+    TestPackages p = new TestPackages();
+    p.text( "helix-plugin.json", "{\"manifestVersion\":1,\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"version\":\""
+      + version + "\",\"vendor\":\"Test\",\"kind\":\"pdi\",\"license\":\"plugin.x\","
+      + "\"requires\":{\"kettle\":[" + lines + "]}}" );
+    p.text( "pdi/" + id + ".jar", "jar " + version );
+    p.text( "sbom.json", "{}" );
+    if ( signer != null ) {
+      Signature s = Signature.getInstance( "SHA256withECDSA" );
+      s.initSign( signer.getPrivate() );
+      s.update( p.sumsText().getBytes( StandardCharsets.UTF_8 ) );
+      p.files.put( "SHA256SUMS.sig", Base64.getEncoder().encode( s.sign() ) );
+    }
+    return write( p, id, version );
+  }
+
+  static KeyPair key() throws Exception {
+    KeyPairGenerator g = KeyPairGenerator.getInstance( "EC" );
+    g.initialize( new ECGenParameterSpec( "secp256r1" ) );
+    return g.generateKeyPair();
+  }
+
+  void trust( Path base, String id, KeyPair k ) throws Exception {
+    Files.createDirectories( base.resolve( Layout.ROOT ) );
+    Files.writeString( base.resolve( Layout.ROOT ).resolve( Installation.TRUSTED_KEYS ), "{\"version\":1,\"keys\":[{"
+      + "\"id\":\"" + id + "\",\"status\":\"active\",\"publicKey\":\""
+      + Base64.getEncoder().encodeToString( k.getPublic().getEncoded() ) + "\"}]}" );
+  }
+
+  /** data-integration/lib/<name>, an empty jar with Implementation-Upstream when given. */
+  void kettleCore( String name, String upstream ) throws Exception {
+    Path lib = plugins.getParent().resolve( "lib" );
+    Files.createDirectories( lib );
+    Manifest mf = new Manifest();
+    mf.getMainAttributes().put( Attributes.Name.MANIFEST_VERSION, "1.0" );
+    if ( upstream != null ) {
+      mf.getMainAttributes().putValue( "Implementation-Upstream", upstream );
+    }
+    try ( OutputStream o = Files.newOutputStream( lib.resolve( name ) );
+          JarOutputStream j = new JarOutputStream( o, mf ) ) {
+      j.flush();
+    }
+  }
+
+  @Test
+  void usageAndBadArguments() {
+    assertEquals( Main.ERROR, run() );
+    assertEquals( Main.DONE, run( "--help" ) );
+    assertTrue( stdout.contains( "exit codes" ) );
+    assertEquals( Main.ERROR, run( "list" ) );
+    assertTrue( stderr.contains( "--server" ), stderr );
+    assertEquals( Main.ERROR, run( "--server", system.toString(), "--pdi", plugins.toString(), "list" ) );
+    assertEquals( Main.ERROR, run( "--server", system.toString(), "frobnicate" ) );
+    assertEquals( Main.ERROR, run( "--server", system.toString(), "--bogus", "list" ) );
+    assertEquals( Main.ERROR, run( "--pdi", plugins.toString(), "--kettle-line", "ten", "list" ) );
+    assertEquals( Main.ERROR, run( "--server", system.toString(), "install", "demo@1.0.0" ) );
+    assertTrue( stderr.contains( "catalog" ), stderr );
+    assertEquals( Main.ERROR, run( "--server", dir.resolve( "nope" ).toString(), "list" ) );
+  }
+
+  @Test
+  void unsignedPackagesAreRefusedUnlessTheSettingsFileAllowsThem() throws Exception {
+    Path f = serverPkg( "demo", "1.0.0", "" );
+    JsonNode j = json( "--server", system.toString(), "install", f.toString(), "--yes" );
+    assertEquals( Main.SIGNATURE, j.path( "exitCode" ).asInt() );
+    assertEquals( "UNSIGNED", j.path( "refusals" ).get( 0 ).path( "reason" ).asText() );
+    assertFalse( Files.exists( system.resolve( Layout.ROOT ).resolve( "pending" ) ) );
+
+    allowUnsigned( system );
+    j = json( "--server", system.toString(), "install", "--file", f.toString(), "--yes" );
+    assertEquals( Main.RESTART_NEEDED, j.path( "exitCode" ).asInt(), j.toString() );
+    assertTrue( j.path( "warnings" ).toString().contains( "not signed" ) );
+  }
+
+  @Test
+  void serverInstallApplyListUpgradeRollback() throws Exception {
+    allowUnsigned( system );
+    assertEquals( Main.NOTHING_TO_DO, run( "--server", system.toString(), "plan" ) );
+    assertEquals( Main.NOTHING_TO_DO, run( "--server", system.toString(), "apply" ) );
+    assertEquals( Main.RESTART_NEEDED, run( "--server", system.toString(), "install",
+      serverPkg( "demo", "1.0.0", "" ).toString(), "--yes" ) );
+    JsonNode plan = json( "--server", system.toString(), "plan" );
+    assertEquals( Main.DONE, plan.path( "exitCode" ).asInt() );
+    assertEquals( "install", plan.path( "pending" ).get( 0 ).path( "action" ).asText() );
+    assertTrue( plan.path( "pending" ).get( 0 ).path( "stagedBy" ).asText().startsWith( "os:" ) );
+
+    running = "process 42, java";
+    assertEquals( Main.SAFETY, run( "--server", system.toString(), "apply" ) );
+    assertTrue( stderr.contains( "Stop it first" ), stderr );
+    running = null;
+
+    assertEquals( Main.DONE, run( "--server", system.toString(), "apply" ) );
+    assertTrue( stdout.contains( "applied: install demo 1.0.0" ), stdout );
+    assertEquals( "1.0.0", Files.readString( system.resolve( "demo/version.txt" ) ) );
+
+    Files.createDirectories( system.resolve( "cdf" ) );
+    JsonNode list = json( "--server", system.toString(), "list" );
+    assertEquals( "cdf", list.path( "plugins" ).get( 0 ).path( "folder" ).asText() );
+    assertFalse( list.path( "plugins" ).get( 0 ).path( "managed" ).asBoolean() );
+    assertEquals( "1.0.0", list.path( "plugins" ).get( 1 ).path( "version" ).asText() );
+
+    assertEquals( Main.RESTART_NEEDED, run( "--server", system.toString(), "upgrade",
+      serverPkg( "demo", "1.1.0", "" ).toString(), "--yes" ) );
+    assertEquals( Main.DONE, run( "--server", system.toString(), "apply" ) );
+    assertEquals( "1.1.0", Files.readString( system.resolve( "demo/version.txt" ) ) );
+
+    assertEquals( Main.RESTART_NEEDED, run( "--server", system.toString(), "rollback", "demo", "--yes" ) );
+    assertEquals( Main.DONE, run( "--server", system.toString(), "cancel", "demo" ) );
+    assertEquals( Main.NOTHING_TO_DO, run( "--server", system.toString(), "cancel", "demo" ) );
+    assertEquals( Main.RESTART_NEEDED, run( "--server", system.toString(), "rollback", "demo", "--yes" ) );
+    assertEquals( Main.DONE, run( "--server", system.toString(), "apply" ) );
+    assertEquals( "1.0.0", Files.readString( system.resolve( "demo/version.txt" ) ) );
+    assertEquals( Main.NOTHING_TO_DO, run( "--server", system.toString(), "status" ) );
+  }
+
+  @Test
+  void requirementsRefuseWithExitCode4() throws Exception {
+    allowUnsigned( system );
+    TestPackages p = new TestPackages();
+    p.text( "helix-plugin.json", "{\"manifestVersion\":1,\"id\":\"needy\",\"name\":\"needy\",\"version\":\"1.0.0\","
+      + "\"vendor\":\"Test\",\"kind\":\"server\",\"license\":\"none\",\"requires\":{\"helix\":\"*\","
+      + "\"plugins\":[{\"id\":\"base\",\"version\":\"^1.0.0\"}]}}" );
+    p.text( "server/plugin.xml", "<plugin/>" );
+    p.text( "sbom.json", "{}" );
+    JsonNode j = json( "--server", system.toString(), "verify", write( p, "needy", "1.0.0" ).toString() );
+    assertEquals( Main.REQUIREMENT, j.path( "exitCode" ).asInt(), j.toString() );
+    assertEquals( "MISSING_PLUGIN", j.path( "refusals" ).get( 0 ).path( "reason" ).asText() );
+  }
+
+  @Test
+  void questionsNeedATerminalOrYes() throws Exception {
+    allowUnsigned( system );
+    run( "--server", system.toString(), "install", serverPkg( "demo", "1.0.0", "" ).toString(), "--yes" );
+    assertEquals( Main.DONE, run( "--server", system.toString(), "apply" ) );
+    assertEquals( Main.ERROR, run( "--server", system.toString(), "remove", "demo" ) );
+    assertTrue( stderr.contains( "--yes" ), stderr );
+    terminal = true;
+    typed = "n\n";
+    assertEquals( Main.ERROR, run( "--server", system.toString(), "remove", "demo" ) );
+    typed = "wrong\n";
+    assertEquals( Main.ERROR, run( "--server", system.toString(), "remove", "demo", "--remove-data" ) );
+    typed = "demo\n";
+    assertEquals( Main.RESTART_NEEDED, run( "--server", system.toString(), "remove", "demo", "--remove-data" ) );
+    assertEquals( Main.DONE, run( "--server", system.toString(), "apply" ) );
+    assertFalse( Files.exists( system.resolve( "demo" ) ) );
+  }
+
+  @Test
+  void theSignInPluginIsRefusedBySafetyRule() throws Exception {
+    allowUnsigned( system );
+    run( "--server", system.toString(), "install", serverPkg( "helix-sso", "1.0.0", ",\"safety\":[\"sign-in\"]" )
+      .toString(), "--yes" );
+    assertEquals( Main.DONE, run( "--server", system.toString(), "apply" ) );
+    assertEquals( Main.SAFETY, run( "--server", system.toString(), "remove", "helix-sso", "--yes" ) );
+    assertEquals( Main.SAFETY, run( "--server", system.toString(), "upgrade", serverPkg( "helix-sso", "1.1.0",
+      ",\"safety\":[\"sign-in\"]" ).toString(), "--yes" ) );
+    assertEquals( Main.SAFETY, run( "--server", system.toString(), "rollback", "helix-sso", "--yes" ) );
+    assertTrue( Files.exists( system.resolve( "helix-sso" ) ) );
+  }
+
+  @Test
+  void pdiChecksTheKettleLineAndSignatures() throws Exception {
+    KeyPair k = key();
+    trust( plugins, "test-key", k );
+    kettleCore( "kettle-core-2.1.0.jar", "10.1" );
+
+    JsonNode j = json( "--pdi", plugins.toString(), "install", pdiPkg( "cdc-plugin", "1.0.0", "\"11.1\"", k )
+      .toString(), "--yes" );
+    assertEquals( Main.REQUIREMENT, j.path( "exitCode" ).asInt(), j.toString() );
+    assertEquals( "KETTLE_LINE", j.path( "refusals" ).get( 0 ).path( "reason" ).asText() );
+
+    j = json( "--pdi", plugins.toString(), "install", pdiPkg( "cdc-plugin", "1.0.1", "\"9.4\",\"10.1\"", k )
+      .toString(), "--yes" );
+    assertEquals( Main.RESTART_NEEDED, j.path( "exitCode" ).asInt(), j.toString() );
+    assertEquals( "test-key", j.path( "signedBy" ).asText() );
+    assertEquals( Main.DONE, run( "--pdi", plugins.toString(), "apply" ) );
+    assertEquals( "jar 1.0.1", Files.readString( plugins.resolve( "cdc-plugin/cdc-plugin.jar" ) ) );
+    assertTrue( Files.exists( plugins.resolve( Layout.ROOT ).resolve( Layout.KETTLE_IGNORE ) ) );
+
+    // signed by a key that is not trusted
+    j = json( "--pdi", plugins.toString(), "upgrade", pdiPkg( "cdc-plugin", "1.1.0", "\"10.1\"", key() ).toString(),
+      "--yes" );
+    assertEquals( Main.SIGNATURE, j.path( "exitCode" ).asInt() );
+    assertEquals( "SIGNATURE", j.path( "refusals" ).get( 0 ).path( "reason" ).asText() );
+
+    // --kettle-line wins over the jar
+    j = json( "--pdi", plugins.toString(), "--kettle-line", "11.1", "verify", pdiPkg( "other", "1.0.0", "\"11.1\"",
+      k ).toString() );
+    assertEquals( Main.DONE, j.path( "exitCode" ).asInt(), j.toString() );
+  }
+
+  @Test
+  void kettleLineFromTheJarName() throws Exception {
+    kettleCore( "kettle-core-9.4.0.0-343.jar", null );
+    assertEquals( Optional.of( "9.4" ), Installation.pdi( plugins, null ).kettleLine() );
+  }
+
+  @Test
+  void aServerWithoutProvidesJsonRefusesInstalls() throws Exception {
+    allowUnsigned( system );
+    Files.delete( system.resolve( Layout.ROOT ).resolve( "provides.json" ) );
+    JsonNode j = json( "--server", system.toString(), "install", serverPkg( "demo", "1.0.0", "" ).toString(),
+      "--yes" );
+    assertEquals( Main.REQUIREMENT, j.path( "exitCode" ).asInt() );
+    assertTrue( j.path( "refusals" ).toString().contains( "provides.json" ), j.toString() );
+  }
+
+  @Test
+  void aHelixTooOldIsRefused() throws Exception {
+    allowUnsigned( system );
+    provides( system, "0.9.0" );
+    JsonNode j = json( "--server", system.toString(), "verify", serverPkg( "demo", "1.0.0", "" ).toString() );
+    assertEquals( "HELIX_VERSION", j.path( "refusals" ).get( 0 ).path( "reason" ).asText() );
+  }
+
+  @Test
+  void aServerPackageIsNotForPdi() throws Exception {
+    allowUnsigned( plugins );
+    kettleCore( "kettle-core-10.1.0.0-SNAPSHOT.jar", null );
+    JsonNode j = json( "--pdi", plugins.toString(), "verify", serverPkg( "demo", "1.0.0", "" ).toString() );
+    assertEquals( Main.REQUIREMENT, j.path( "exitCode" ).asInt(), j.toString() );
+  }
+}
