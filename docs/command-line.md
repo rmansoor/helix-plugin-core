@@ -1,8 +1,9 @@
-# The `helix-plugins` and `pdi-plugins` command line, offline mode (CWBA-564, CWDI-360)
+# The `helix-plugins` and `pdi-plugins` command line (CWBA-564, CWDI-360, CWBA-565)
 
 One tool for a Helix server and a PDI installation. It works on the installation's folders, so the server or PDI can
 be stopped, and it needs no network. Changes are staged and applied at the next start (docs/staging.md), or with
-`apply` while nothing runs from the installation. Online mode (signing in to a running server) comes with CWBA-565.
+`apply` while nothing runs from the installation. `helix-plugins` also has an online mode, for a running server you
+reach over the network: see [Online mode](#online-mode).
 
 ```
 helix-plugins --server <pentaho-solutions/system> <command> [options]
@@ -52,6 +53,35 @@ holds. A PDI installation puts the thin jar and helix-plugin-core in `data-integ
 - `--kettle-line <X.Y>` (PDI): the Kettle line, when it can't be read from `lib/kettle-core-*.jar`. It is read from the
   jar's `Implementation-Upstream` (the crosswalk builds: `kettle-core-2.1.0.jar` is 10.1), else from the jar name
   (`kettle-core-9.4.0.0-343.jar` is 9.4).
+
+## Online mode
+
+```
+helix-plugins --url https://helix.example.com/pentaho --account deploy-bot --token-file ~/.helix/deploy-bot.token <command>
+```
+
+Online mode stages the same changes through the server's Plugin Manager API, so the server keeps running and nothing
+on its disk is touched by hand. Changes still apply at the server's next start; `apply` is offline only.
+
+- **Token:** an administrator makes a token in Administration > Plugins > Tokens for scripts, for a *script account*
+  (a name such as `deploy-bot`, not a user). It is shown once. It signs in to the Plugin Manager API only: not to
+  other parts of the server, and it can't make tokens or run the local administrator check. Revoke it on the same
+  page. Audit lines name the account as `script:<account>`.
+- **Where the token goes:** `--token-file <file>` or the `HELIX_PLUGINS_TOKEN` environment variable. There is no
+  `--token` option, since other users of the computer can see command lines. Like an ssh key, the file must be
+  yours only (`chmod 600`); a file that group or others can use is refused. On Windows, the file's access list is up to you.
+- **HTTPS:** plain `http://` is refused, since it would send the token unencrypted, except to this computer
+  (`localhost`). `--allow-http` allows it on a network you trust.
+- **Commands:** `list`, `status`/`plan`, `verify`, `install`, `upgrade`, `remove`, `rollback` and `cancel`, with the
+  same exit codes and `--yes`/`--json` rules as offline. The server's refusals map to the same codes:
+  - checksum and signature refusals give 5;
+  - the sign-in rule gives 6. Plugins that take part in signing in change only from the Plugins page, after the
+    local administrator check;
+  - other refusals give 4.
+- **Errors:** a wrong, expired or revoked token gives 1. After 10 failures for one account from one address in
+  15 minutes, the server refuses that account for a while.
+- **CSRF:** each change first fetches a CSRF token from `/api/csrf/token`, as the browser does, and sends it with
+  the session cookie.
 
 ## What it checks
 
