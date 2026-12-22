@@ -129,7 +129,7 @@
       }
     },
     "capabilities": {
-      "description": "What the connector can do. The console and datasets offer only what is listed. read or write is required.",
+      "description": "What the connector can do. The console and datasets offer only what is listed. read or write is required. replace with transactions promises an atomic replace: readers see the old rows or the new ones, never a half-written table, and a failed replace leaves the old rows; Helix replaces only through connectors that list both. upsert matches rows on the key columns the write request names.",
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,

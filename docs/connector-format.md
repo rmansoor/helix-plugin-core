@@ -119,7 +119,12 @@ instance per loaded connector, in the connector's own class loader (`ConnectorRe
   descriptor's non-secret properties; secrets come from `SecretResolver` only when asked; `ConnectorContext` gives the
   timeout and a row cap.
 - `ConnectorSession`: `test()`, `namespaces()`, `tables(namespace)`, `describe(table)`, `read(table, request)` and, for
-  connectors with the `write` capability, `write(table, mode, rows)` with `APPEND`, `REPLACE` or `UPSERT`.
+  connectors with the `write` capability, `write(table, request, rows)`. A `WriteRequest` holds the mode (`APPEND`,
+  `REPLACE` or `UPSERT`) and, for `UPSERT` only, the key columns rows are matched on; UPSERT without keys, or keys with
+  another mode, is refused with reason CONFIG. The default calls the older `write(table, mode, rows)`, so connectors
+  written before CWBA-727 still work, matching UPSERT on the table's own key.
+- `replace` with `transactions` means an atomic replace: readers see the old rows or the new ones, and a failed replace
+  leaves the old rows. Helix replaces only through connectors that list both.
 - Types are a fixed set, `PortableType`: string, integer (`Long`), decimal (`BigDecimal`), double, boolean, date
   (`LocalDate`), timestamp (`LocalDateTime`), timestamp-tz (`OffsetDateTime`), binary (`byte[]`) and json (a `String`).
 - `ReadRequest` holds the columns, filters (`EQ NE LT LE GT GE IN IS_NULL IS_NOT_NULL`, combined with AND) and a limit.
