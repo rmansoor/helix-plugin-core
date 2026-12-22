@@ -17,6 +17,7 @@ public final class ConnectorHost {
 
   private static volatile ConnectorRegistry registry;
   private static volatile ConnectionResolver resolver;
+  private static volatile NativeConnectionResolver nativeResolver;
   private static final List<Runnable> listeners = new CopyOnWriteArrayList<>();
 
   private ConnectorHost() {
@@ -54,6 +55,16 @@ public final class ConnectorHost {
   /** How the host finds a connection's details by name; replaces what was set before. Null clears it. */
   public static void setResolver( ConnectionResolver r ) {
     resolver = r;
+  }
+
+  /** How the host finds a native connection by name (CWBA-624e); replaces what was set before. Null clears it. */
+  public static void setNativeResolver( NativeConnectionResolver r ) {
+    nativeResolver = r;
+  }
+
+  /** The host's native connection resolver, if a host set one. */
+  public static Optional<NativeConnectionResolver> nativeResolver() {
+    return Optional.ofNullable( nativeResolver );
   }
 
   /** The host's connectors, if a host set them. */
