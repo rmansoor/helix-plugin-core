@@ -3,8 +3,8 @@
 This guide is for administrators of a Helix server or a PDI installation. It covers how to install, upgrade, remove,
 turn off and roll back plugins: on the Plugins page, with the `helix-plugins` and `pdi-plugins` command line, with a
 `plugins.yaml` file, and with offline bundles. The reference documents next to it give the details:
-[command-line.md](command-line.md), [wanted-state.md](wanted-state.md), [staging.md](staging.md),
-[package-format.md](package-format.md) and [signing.md](signing.md).
+[command-line.md](https://github.com/rmansoor/helix-plugin-core/blob/main/docs/command-line.md), [wanted-state.md](https://github.com/rmansoor/helix-plugin-core/blob/main/docs/wanted-state.md), [staging.md](https://github.com/rmansoor/helix-plugin-core/blob/main/docs/staging.md),
+[package-format.md](https://github.com/rmansoor/helix-plugin-core/blob/main/docs/package-format.md) and [signing.md](https://github.com/rmansoor/helix-plugin-core/blob/main/docs/signing.md).
 
 ## What to know first
 
@@ -143,16 +143,18 @@ The server and the command line give the same reason for the same package.
   `warnings`, `refusals` (each with a `reason` and a `message`), `error` and `exitCode`.
 - `--kettle-line <9.4|10.1|11.1>` (PDI): the Kettle line, when it can't be read from `lib/kettle-core-*.jar`.
 
-### The server's PDI steps from the command line
+### The server's PDI steps
 
-`helix-plugins --server` installs a package's server part. To install the PDI steps into a server's own Kettle
-plugins folder from the command line, point `pdi-plugins` at that folder. The server applies it at its next start:
+On a server, the command line works on both places a package can go, as the server's own Plugin Manager does. A
+package's `server/` part is staged into `pentaho-solutions/system/`, and its `pdi/` part into the server's Kettle
+plugins folder, `pentaho-solutions/system/kettle/plugins/`. So `helix-plugins --server` installs `server`, `pdi` and
+`both` packages whole. If one part is refused, the other part is taken back and nothing waits.
 
-```
-pdi-plugins --pdi pentaho-server/pentaho-solutions/system/kettle/plugins --kettle-line 11.1 install cdc-plugin-1.2.0.hpk --yes
-```
-
-Don't use `apply` on that folder while the server runs. Let the next start apply it.
+- `remove`, `rollback` and `cancel` act on every part the plugin has.
+- `upgrade` decides per part: a new version may add a part the installed one did not have.
+- `list` shows the plugins the manager put into `kettle/plugins` (with `parts` in `--json`), but not Kettle's own
+  plugins there.
+- `status`, `plan` and `apply` cover both places. Don't use `apply` while the server runs. Let the next start apply it.
 
 ### Examples
 
@@ -189,7 +191,7 @@ remove-others: false                 # the default; true removes Plugin Manager 
   the rest goes ahead, and every start tries again.
 
 Check a file before you use it: `helix-plugins --server <system> plan plugins.yaml`. All the rules are in
-[wanted-state.md](wanted-state.md).
+[wanted-state.md](https://github.com/rmansoor/helix-plugin-core/blob/main/docs/wanted-state.md).
 
 ## Sites without internet: offline bundles
 
@@ -223,7 +225,8 @@ same exit codes. `apply` is offline only.
 - After 10 failed sign-ins for one account from one address within 15 minutes, the account is refused for a while.
 
 The API itself is `/pentaho/api/plugin-manager/v1`. Its OpenAPI description is at `/pentaho/api/openapi.json`
-(administrators only) and in the platform repository at `docs/api/plugin-manager-v1.openapi.yaml`.
+(administrators only) and in the platform repository at
+[docs/api/plugin-manager-v1.openapi.yaml](https://github.com/rmansoor/pentaho-platform/blob/helix-rebrand/docs/api/plugin-manager-v1.openapi.yaml).
 
 ## Settings
 

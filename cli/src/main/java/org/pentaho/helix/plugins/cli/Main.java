@@ -322,12 +322,14 @@ public final class Main {
   // ---- commands ----
 
   private int list( Installation inst, Report r ) throws IOException {
-    Stager stager = new Stager( inst.layout, clock );
+    Places places = new Places( inst, clock );
+    Stager stager = places.stager( inst.layout );
     Map<String, Manifest> byFolder = new LinkedHashMap<>();
     for ( Manifest m : stager.installed() ) {
       byFolder.put( inst.layout.folderName( m ), m );
     }
     ArrayNode plugins = r.json.putArray( "plugins" );
+    Map<String, ObjectNode> byId = new LinkedHashMap<>();
     List<Path> folders = new ArrayList<>();
     try ( Stream<Path> s = Files.list( inst.layout.base() ) ) {
       s.filter( p -> Files.isDirectory( p, LinkOption.NOFOLLOW_LINKS ) )
@@ -343,32 +345,65 @@ public final class Main {
         p.put( "name", m.name() );
         p.put( "version", m.version().toString() );
         p.put( "managed", true );
+        p.putArray( "parts" ).add( inst.layout.kind().part() );
+        byId.put( m.id(), p );
         r.line( String.format( "%-32s %-12s %s", m.id(), m.version(), m.name() ) );
       } else {
         p.put( "managed", false );
         r.line( String.format( "%-32s %-12s %s", name, "-", "(not installed by the Plugin Manager)" ) );
       }
     }
-    pendingInto( stager, r );
+    // on a server, the pdi/ parts the manager put into system/kettle/plugins (CWBA-710); Kettle's own plugins there
+    // are not listed
+    for ( Layout l : places.layouts() ) {
+      if ( l == places.main() ) {
+        continue;
+      }
+      for ( Manifest m : places.stager( l ).installed() ) {
+        if ( !Files.exists( l.live( l.folderName( m ) ) ) ) {
+          continue;
+        }
+        ObjectNode p = byId.get( m.id() );
+        if ( p != null ) {
+          ( (ArrayNode) p.get( "parts" ) ).add( l.kind().part() );
+          continue;
+        }
+        p = plugins.addObject();
+        p.put( "folder", "kettle/plugins/" + l.folderName( m ) );
+        p.put( "id", m.id() );
+        p.put( "name", m.name() );
+        p.put( "version", m.version().toString() );
+        p.put( "managed", true );
+        p.putArray( "parts" ).add( l.kind().part() );
+        byId.put( m.id(), p );
+        r.line( String.format( "%-32s %-12s %s", m.id(), m.version(), m.name() + " (PDI steps, in kettle/plugins)" ) );
+      }
+    }
+    pendingInto( places, r );
     return DONE;
   }
 
   private int status( Installation inst, Report r, boolean planOnly ) throws IOException {
-    Stager stager = new Stager( inst.layout, clock );
-    int waiting = pendingInto( stager, r );
-    boolean unfinished = Files.exists( inst.layout.journal() );
+    Places places = new Places( inst, clock );
+    int waiting = pendingInto( places, r );
+    boolean unfinished = false;
+    for ( Layout l : places.layouts() ) {
+      unfinished |= Files.exists( l.journal() );
+    }
     r.json.put( "unfinishedApply", unfinished );
     if ( unfinished ) {
       r.line( "An apply was cut off; the next start (or apply) finishes it." );
     }
     if ( !planOnly ) {
       ArrayNode failed = r.json.putArray( "failed" );
-      if ( Files.isDirectory( inst.layout.failed() ) ) {
-        try ( Stream<Path> s = Files.list( inst.layout.failed() ) ) {
-          s.sorted().forEach( p -> {
-            failed.add( p.getFileName().toString() );
-            r.line( "failed: " + p.getFileName() + " (kept in " + p + ")" );
-          } );
+      for ( Layout l : places.layouts() ) {
+        if ( Files.isDirectory( l.failed() ) ) {
+          try ( Stream<Path> s = Files.list( l.failed() ) ) {
+            s.sorted().forEach( p -> {
+              failed.add( p.getFileName().toString() );
+              r.line( "failed: " + p.getFileName() + " (kept in " + p + ")" );
+            } );
+          }
         }
       }
     }
@@ -399,17 +434,17 @@ public final class Main {
     } catch ( WantedState.Invalid e ) {
       throw new Refused( ERROR, e.getMessage() );
     }
-    Stager stager = new Stager( inst.layout, clock );
-    List<Manifest> installed = stager.installed();
+    Places places = new Places( inst, clock );
+    List<Manifest> installed = places.installed();
     Set<String> managed = new HashSet<>();
-    installed.forEach( m -> managed.add( inst.layout.folderName( m ) ) );
+    places.stager( inst.layout ).installed().forEach( m -> managed.add( inst.layout.folderName( m ) ) );
     Set<String> builtIn = new HashSet<>();
     try ( Stream<Path> s = Files.list( inst.layout.base() ) ) {
       s.filter( p -> Files.isDirectory( p, LinkOption.NOFOLLOW_LINKS ) ).map( p -> p.getFileName().toString() )
         .filter( n -> !n.startsWith( "." ) && !managed.contains( n ) ).forEach( builtIn::add );
     }
     Set<String> pending = new HashSet<>();
-    stager.pending().forEach( c -> pending.add( c.id() ) );
+    places.pending().forEach( c -> pending.add( c.id() ) );
     List<WantedPlan.Available> available = wanted.packages().isPresent()
       ? WantedPlan.scan( wanted.packages().get() ) : List.of();
     WantedPlan plan = WantedPlan.compute( wanted, installed, builtIn, pending, id -> false, available );
@@ -481,7 +516,7 @@ public final class Main {
       int worst = plan.problems().isEmpty() ? RESTART_NEEDED : REQUIREMENT;
       for ( WantedPlan.Step st : todo ) {
         try ( PluginPackage pkg = checked( inst, r, st.pkg().toString() ) ) {
-          Stager.Staged s = new Stager( inst.layout, clock ).stage( pkg, r.verified, st.kind() == WantedPlan.Kind.INSTALL
+          Stager.Staged s = new Places( inst, clock ).stage( pkg, r.verified, st.kind() == WantedPlan.Kind.INSTALL
             ? Action.INSTALL : Action.UPGRADE, who(), "bundle:" + Path.of( a.bundle ).toAbsolutePath().normalize() );
           staged.addObject().put( "id", s.id() ).put( "version", s.version() ).put( "action", st.kind().json() );
           r.line( "Staged: " + st.kind().json() + " " + s.id() + " " + s.version() + "." );
@@ -504,9 +539,9 @@ public final class Main {
     }
   }
 
-  private int pendingInto( Stager stager, Report r ) throws IOException {
+  private int pendingInto( Places places, Report r ) throws IOException {
     ArrayNode pending = r.json.putArray( "pending" );
-    List<Stager.Change> changes = stager.pending();
+    List<Stager.Change> changes = places.pending();
     for ( Stager.Change c : changes ) {
       ObjectNode p = pending.addObject();
       p.put( "id", c.id() );
@@ -541,7 +576,7 @@ public final class Main {
       }
       List<String> warnings = new ArrayList<>();
       List<Manifest> others = new ArrayList<>();
-      for ( Manifest o : new Stager( inst.layout, clock ).installed() ) {
+      for ( Manifest o : new Places( inst, clock ).installed() ) {
         if ( !o.id().equals( m.id() ) ) {
           others.add( o );
         }
@@ -562,11 +597,16 @@ public final class Main {
 
   private int verify( Installation inst, Report r, String file ) throws IOException, PackageRefusedException {
     try ( PluginPackage pkg = checked( inst, r, file ) ) {
-      String part = inst.layout.kind().part();
-      if ( !pkg.hasPart( part ) ) {
+      List<Layout> where = new Places( inst, clock ).placesFor( pkg );
+      if ( where.isEmpty() ) {
+        StringBuilder parts = new StringBuilder();
+        inst.places().forEach( l -> parts.append( parts.length() == 0 ? "" : " or " ).append( l.kind().part() )
+          .append( '/' ) );
         throw new PackageRefusedException( Refusal.Reason.BAD_MANIFEST, pkg.manifest().name()
-          + " has no " + part + "/ part, so it can't be installed here" );
+          + " has no " + parts + " part, so it can't be installed here" );
       }
+      ArrayNode parts = r.json.putArray( "parts" );
+      where.forEach( l -> parts.add( l.kind().part() ) );
       r.line( pkg.manifest().id() + " " + pkg.manifest().version() + " can be installed here"
         + r.verified.keyId().map( k -> " (signed by " + k + ")" ).orElse( " (unsigned)" ) );
       return DONE;
@@ -577,13 +617,14 @@ public final class Main {
     PackageRefusedException, Refused {
     try ( PluginPackage pkg = checked( inst, r, file( a ) ) ) {
       Manifest m = pkg.manifest();
-      Optional<Manifest> current = new Stager( inst.layout, clock ).installed( m.id() );
+      Places places = new Places( inst, clock );
+      Optional<Manifest> current = places.installed( m.id() );
       if ( action == Action.UPGRADE && m.takesPartInSignIn() ) {
         throw signInRule( m.id(), "upgraded" );
       }
       String change = current.map( c -> c.version() + " -> " + m.version() ).orElse( "new, " + m.version() );
       confirm( a, action.json() + " " + m.id() + " (" + change + ") at the next start?" );
-      Stager.Staged s = new Stager( inst.layout, clock ).stage( pkg, r.verified, action, who(), "file:"
+      Stager.Staged s = places.stage( pkg, r.verified, action, who(), "file:"
         + Path.of( file( a ) ).toAbsolutePath().normalize() );
       r.json.put( "staged", action.json() );
       r.line( "Staged: " + action.json() + " " + s.id() + " " + s.version() + ". It applies at the next start"
@@ -594,7 +635,7 @@ public final class Main {
 
   private int remove( Installation inst, Report r, Args a ) throws IOException, PackageRefusedException, Refused {
     String id = id( a );
-    Optional<Manifest> m = new Stager( inst.layout, clock ).installed( id );
+    Optional<Manifest> m = new Places( inst, clock ).installed( id );
     if ( m.isPresent() && m.get().takesPartInSignIn() ) {
       throw signInRule( id, "removed" );
     }
@@ -606,7 +647,7 @@ public final class Main {
     } else {
       confirm( a, "remove " + id + " at the next start? Its data folders are kept." );
     }
-    new Stager( inst.layout, clock ).stageRemove( id, a.removeData, who() );
+    new Places( inst, clock ).stageRemove( id, a.removeData, who() );
     r.json.put( "staged", "remove" );
     r.line( "Staged: remove " + id + ( a.removeData ? " with its data" : "" ) + ". It applies at the next start." );
     return RESTART_NEEDED;
@@ -614,12 +655,12 @@ public final class Main {
 
   private int rollback( Installation inst, Report r, Args a ) throws IOException, PackageRefusedException, Refused {
     String id = id( a );
-    Optional<Manifest> m = new Stager( inst.layout, clock ).installed( id );
+    Optional<Manifest> m = new Places( inst, clock ).installed( id );
     if ( m.isPresent() && m.get().takesPartInSignIn() ) {
       throw signInRule( id, "rolled back" );
     }
     confirm( a, "put the kept previous version of " + id + " back at the next start?" );
-    Stager.Staged s = new Stager( inst.layout, clock ).stageRollback( id, who() );
+    Stager.Staged s = new Places( inst, clock ).stageRollback( id, who() );
     r.json.put( "staged", "rollback" );
     r.line( "Staged: roll back " + id + ( s.version() == null ? "" : " to " + s.version() )
       + ". It applies at the next start." );
@@ -627,7 +668,7 @@ public final class Main {
   }
 
   private int cancel( Installation inst, Report r, String id ) throws IOException {
-    if ( new Stager( inst.layout, clock ).cancel( id, who() ) ) {
+    if ( new Places( inst, clock ).cancel( id, who() ) ) {
       r.line( "Cancelled the waiting change of " + id + "." );
       return DONE;
     }
@@ -636,8 +677,14 @@ public final class Main {
   }
 
   private int apply( Installation inst, Report r ) throws IOException, Refused {
-    Applier applier = new Applier( inst.layout, clock );
-    if ( !applier.hasWork() ) {
+    List<Applier> appliers = new ArrayList<>();
+    for ( Layout l : inst.places() ) {
+      Applier x = new Applier( l, clock );
+      if ( x.hasWork() ) {
+        appliers.add( x );
+      }
+    }
+    if ( appliers.isEmpty() ) {
       r.line( "Nothing waiting for the next start." );
       return NOTHING_TO_DO;
     }
@@ -648,7 +695,11 @@ public final class Main {
     }
     ArrayNode results = r.json.putArray( "results" );
     boolean failed = false;
-    for ( Applier.Result x : applier.applyAll() ) {
+    List<Applier.Result> all = new ArrayList<>();
+    for ( Applier applier : appliers ) {
+      all.addAll( applier.applyAll() );
+    }
+    for ( Applier.Result x : all ) {
       ObjectNode o = results.addObject();
       o.put( "id", x.id() );
       o.put( "action", x.action() == null ? null : x.action().json() );
