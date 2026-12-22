@@ -126,6 +126,18 @@ class ManifestSchemaTest {
   }
 
   @Test
+  void repositoryDataStaysBelowEtc() throws Exception {
+    ObjectNode m = example( "studio-reporting" );
+    ( (ObjectNode) m.withArray( "data" ).get( 0 ) ).put( "root", "repository" ).put( "path", "etc/datasets/secure/vfs-connections.json" );
+    assertEquals( Set.of(), errors( m ) );
+    assertEquals( "repository", ManifestReader.read( m ).data().get( 0 ).root() );
+    for ( String bad : List.of( "home/admin", "public/x", "etcetera/x" ) ) {
+      refused( "studio-reporting", x -> ( (ObjectNode) x.withArray( "data" ).get( 0 ) ).put( "root", "repository" ).put( "path", bad ) );
+    }
+    refused( "studio-reporting", x -> ( (ObjectNode) x.withArray( "data" ).get( 0 ) ).put( "root", "database" ) );
+  }
+
+  @Test
   void refusesUnknownFieldsAndRanges() throws Exception {
     refused( "studio-reporting", m -> m.put( "installScript", "rm -rf /" ) );
     refused( "studio-reporting", m -> ( (ObjectNode) m.get( "requires" ) ).put( "helix", "latest" ) );

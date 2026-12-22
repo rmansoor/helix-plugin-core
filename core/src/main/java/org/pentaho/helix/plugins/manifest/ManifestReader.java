@@ -172,10 +172,14 @@ public final class ManifestReader {
     List<Manifest.DataFolder> data = c.objects( root, "data", "data", ( n ) -> {
       c.only( n, "data[].", "root", "path", "secret" );
       String dataRoot = c.text( n, "root", null, true );
-      if ( dataRoot != null && !Set.of( "system", "plugin", "kettle-home" ).contains( dataRoot ) ) {
-        c.fail( "data[].root must be system, plugin or kettle-home, not " + dataRoot );
+      if ( dataRoot != null && !Set.of( "system", "plugin", "kettle-home", "repository" ).contains( dataRoot ) ) {
+        c.fail( "data[].root must be system, plugin, kettle-home or repository, not " + dataRoot );
       }
       String path = c.text( n, "path", RELATIVE_PATH, true );
+      // a server's repository: only below etc/, where plugins keep settings (CWBA-573); never users' folders
+      if ( "repository".equals( dataRoot ) && path != null && !path.startsWith( "etc/" ) ) {
+        c.fail( "data[].path with root repository must be below etc/, not " + path );
+      }
       JsonNode s = n.get( "secret" );
       if ( s != null && !s.isBoolean() ) {
         c.fail( "data[].secret must be true or false" );

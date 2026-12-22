@@ -260,6 +260,15 @@ public final class Applier {
                   plan.add( step( "delete", layout.base().resolve( d.path() ), null ) );
                 }
               }
+              case "repository" -> {
+                // the repository isn't up while this runs: the server deletes it once it is (RepositoryCleanup)
+                if ( layout.kind() == Layout.Kind.SERVER ) {
+                  ObjectNode s = Fs.JSON.createObjectNode();
+                  s.put( "op", "repository-cleanup" );
+                  s.put( "path", d.path() );
+                  plan.add( s );
+                }
+              }
               case "kettle-home" -> {
                 if ( layout.kettleHome().isPresent() ) {
                   ObjectNode s = Fs.JSON.createObjectNode();
@@ -314,6 +323,7 @@ public final class Applier {
         }
         Fs.deleteTree( p );
       }
+      case "repository-cleanup" -> RepositoryCleanup.add( layout, id, s.path( "path" ).asText(), clock );
       case "move" -> {
         Path from = layout.resolve( s.path( "from" ).asText() );
         Path to = layout.resolve( s.path( "to" ).asText() );

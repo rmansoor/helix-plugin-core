@@ -126,12 +126,14 @@
         "required": ["root", "path"],
         "properties": {
           "root": {
-            "description": "system: pentaho-solutions/system/. plugin: the plugin's own folder. kettle-home: the KETTLE_HOME folder (.kettle).",
-            "enum": ["system", "plugin", "kettle-home"]
+            "description": "system: pentaho-solutions/system/. plugin: the plugin's own folder. kettle-home: the KETTLE_HOME folder (.kettle). repository: the server's repository, path below etc/ (deleted by the server once its repository is up).",
+            "enum": ["system", "plugin", "kettle-home", "repository"]
           },
           "path": { "$ref": "#/$defs/relativePath" },
           "secret": { "type": "boolean", "default": false }
-        }
+        },
+        "if": { "properties": { "root": { "const": "repository" } } },
+        "then": { "properties": { "path": { "pattern": "^etc/" } } }
       }
     },
     "pdi": {

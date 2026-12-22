@@ -93,7 +93,7 @@ first step not recorded. The history event of an apply carries an `applyId`, so 
 | install | move `pending/<id>` to the live folder; carry settings and plugin data from `previous/<id>` if a removed copy is kept there; write `installed/<id>`; record |
 | upgrade | delete the older `previous/<id>`; move the live folder to `previous/<id>` and its manifest to `previous/<id>.json`; move `pending/<id>` in; carry the files the new manifest names in `settings` and the `data` folders with root `plugin` from `previous/<id>`; write `installed/<id>`; record |
 | rollback | swap the live folder and `previous/<id>` (through `work/`), and their manifests; the version put back keeps its own settings |
-| remove | delete the older `previous/<id>`; move the live folder to `previous/<id>` (so it can be rolled back); with `removeData`, delete the manifest's data folders (root `plugin` inside the kept copy, `system` on a server, `kettle-home` when the layout has one); record |
+| remove | delete the older `previous/<id>`; move the live folder to `previous/<id>` (so it can be rolled back); with `removeData`, delete the manifest's data folders (root `plugin` inside the kept copy, `system` on a server, `kettle-home` when the layout has one; `repository` on a server is written to `repository-cleanup.json` for the server to delete once its repository is up); record |
 
 "Record" sets `plugins.<id>` in `state.json` (or removes it), appends the history event and deletes
 `pending/<id>.json`, in that order.
