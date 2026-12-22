@@ -15,6 +15,8 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.pentaho.helix.plugins.manifest.Manifest;
+import org.pentaho.helix.plugins.stage.Action;
+import org.pentaho.helix.plugins.stage.Stager;
 import org.pentaho.helix.plugins.manifest.ManifestReader;
 
 class WantedPlanTest {
@@ -89,6 +91,29 @@ class WantedPlanTest {
     WantedState on = wanted( "plugins:\n  reporting: '*'\nremove-others: true\n" );
     WantedPlan plan = WantedPlan.compute( on, installed, Set.of( "cda" ), Set.of(), "auth"::equals, List.of() );
     assertEquals( "keep reporting, problem auth, remove extra, problem sso", summary( plan ) );
+  }
+
+  /** CWBA-712: a waiting change that already does what the file wants applies at this start; it isn't a problem. */
+  @Test
+  void aWaitingChangeThatMatchesTheFileIsKept() throws Exception {
+    List<Manifest> installed = List.of( manifest( "reporting", "1.0.0", false ), manifest( "extra", "1.0.0", false ),
+      manifest( "other", "1.0.0", false ) );
+    WantedState w = wanted( "plugins:\n  reporting: 1.1.x\n  fresh: ^1.0.0\n  wrong: ^2.0.0\nremove-others: true\n" );
+    List<Stager.Change> pending = List.of(
+      new Stager.Change( "reporting", Action.UPGRADE, "1.1.2", "admin", "t", "s" ),
+      new Stager.Change( "fresh", Action.INSTALL, "1.0.0", "admin", "t", "s" ),
+      new Stager.Change( "wrong", Action.INSTALL, "1.0.0", "admin", "t", "s" ),
+      new Stager.Change( "extra", Action.REMOVE, "1.0.0", "plugins.yaml", "t", "s" ),
+      new Stager.Change( "other", Action.UPGRADE, "1.1.0", "admin", "t", "s" ) );
+    WantedPlan plan = WantedPlan.compute( w, installed, Set.of(), pending, id -> false, List.of() );
+    assertEquals( "keep fresh, keep reporting, problem wrong, keep extra, problem other", summary( plan ) );
+    assertEquals( "isn't listed; its staged removal applies at this start", plan.steps().get( 3 ).message() );
+    assertEquals( "its staged upgrade to 1.1.2 applies at this start", plan.steps().get( 1 ).message() );
+    assertTrue( plan.problems().get( 0 ).message().contains( "has a change waiting" ) );
+    assertTrue( plan.problems().get( 1 ).message().contains( "isn't listed, but has a change waiting" ) );
+    // ids only (callers that don't know the action): as before, every waiting change is a problem
+    assertEquals( "problem extra, problem other", summary( WantedPlan.compute( wanted( "remove-others: true\n" ),
+      installed.subList( 1, 3 ), Set.of(), Set.of( "extra", "other" ), id -> false, List.of() ) ) );
   }
 
   @Test

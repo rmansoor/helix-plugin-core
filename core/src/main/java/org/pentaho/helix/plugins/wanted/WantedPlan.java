@@ -16,6 +16,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.pentaho.helix.plugins.manifest.Manifest;
+import org.pentaho.helix.plugins.stage.Action;
+import org.pentaho.helix.plugins.stage.Stager;
 import org.pentaho.helix.plugins.version.Version;
 
 /**
@@ -107,15 +109,39 @@ public final class WantedPlan {
    */
   public static WantedPlan compute( WantedState wanted, List<Manifest> installed, Set<String> builtIn,
                                     Set<String> pending, Predicate<String> signIn, List<Available> available ) {
+    return compute( wanted, installed, builtIn, pending.stream().map( id -> new Stager.Change( id, null, null, null,
+      null, null ) ).toList(), signIn, available );
+  }
+
+  /**
+   * As {@link #compute(WantedState, List, Set, Set, Predicate, List)}, knowing what each waiting change does: one that
+   * already goes where the file wants (the removal of a plugin it doesn't list, an install or upgrade to a version in
+   * its range) is kept and applies at this start, rather than reported as a problem (CWBA-712). Any other waiting
+   * change is still a problem: the file and the change disagree.
+   *
+   * @param pending the changes waiting for the next start
+   */
+  public static WantedPlan compute( WantedState wanted, List<Manifest> installed, Set<String> builtIn,
+                                    List<Stager.Change> pending, Predicate<String> signIn,
+                                    List<Available> available ) {
+    Map<String, Stager.Change> waiting = new TreeMap<>();
+    pending.forEach( c -> waiting.put( c.id(), c ) );
     Map<String, Manifest> byId = new TreeMap<>();
     installed.forEach( m -> byId.put( m.id(), m ) );
     List<Step> steps = new ArrayList<>();
     for ( WantedState.Entry e : new TreeMap<>( wanted.plugins() ).values() ) {
       String id = e.id();
       Manifest current = byId.get( id );
-      if ( pending.contains( id ) ) {
-        steps.add( new Step( Kind.PROBLEM, id, version( current ), null, null,
-          id + " has a change waiting for the next start; it is left until that is applied or cancelled" ) );
+      Stager.Change change = waiting.get( id );
+      if ( change != null ) {
+        Version to = stagedVersion( change );
+        if ( to != null && e.version().contains( to ) ) {
+          steps.add( new Step( Kind.KEEP, id, version( current ), null, null, "its staged " + change.action().json()
+            + " to " + to + " applies at this start" ) );
+        } else {
+          steps.add( new Step( Kind.PROBLEM, id, version( current ), null, null,
+            id + " has a change waiting for the next start; it is left until that is applied or cancelled" ) );
+        }
         continue;
       }
       if ( current == null && builtIn.contains( id ) ) {
@@ -159,7 +185,11 @@ public final class WantedPlan {
         if ( wanted.plugins().containsKey( id ) ) {
           continue;
         }
-        if ( pending.contains( id ) ) {
+        Stager.Change change = waiting.get( id );
+        if ( change != null && change.action() == Action.REMOVE ) {
+          steps.add( new Step( Kind.KEEP, id, version( m ), null, null, "isn't listed; its staged removal applies at "
+            + "this start" ) );
+        } else if ( change != null ) {
           steps.add( new Step( Kind.PROBLEM, id, version( m ), null, null, id + " isn't listed, but has a change "
             + "waiting; it is left" ) );
         } else if ( m.takesPartInSignIn() || signIn.test( id ) ) {
@@ -172,6 +202,18 @@ public final class WantedPlan {
       }
     }
     return new WantedPlan( steps );
+  }
+
+  /** The version an install, upgrade or roll back puts in place; null for a removal or when it isn't known. */
+  private static Version stagedVersion( Stager.Change c ) {
+    if ( c.action() == null || c.action() == Action.REMOVE || c.version() == null ) {
+      return null;
+    }
+    try {
+      return Version.parse( c.version() );
+    } catch ( IllegalArgumentException e ) {
+      return null;
+    }
   }
 
   private static String version( Manifest m ) {
