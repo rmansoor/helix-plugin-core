@@ -53,9 +53,9 @@ public record Manifest(
 
   public record Provides( List<String> contentTypes, List<String> menus, List<String> adminTabs,
                           List<String> restPaths, List<String> steps, List<String> jobEntries,
-                          List<Bundle> bundles ) {
+                          List<Bundle> bundles, List<String> connectors ) {
     public static final Provides NOTHING =
-      new Provides( List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of() );
+      new Provides( List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of() );
   }
 
   public record Bundle( String id, Version version ) { }

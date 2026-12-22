@@ -114,6 +114,7 @@ public final class Resolver {
       clash( no, who, other, "Administration tab", mine.adminTabs(), theirs.adminTabs() );
       clash( no, who, other, "step", mine.steps(), theirs.steps() );
       clash( no, who, other, "job entry", mine.jobEntries(), theirs.jobEntries() );
+      clash( no, who, other, "connector", mine.connectors(), theirs.connectors() );
       for ( String a : mine.restPaths() ) {
         for ( String b : theirs.restPaths() ) {
           if ( underOrSame( a, b ) || underOrSame( b, a ) ) {

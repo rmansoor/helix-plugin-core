@@ -48,7 +48,7 @@ class ManifestSchemaTest {
 
   @ParameterizedTest
   @ValueSource( strings = { "studio-reporting", "studio-common", "studio-pipelines", "helix-sso", "helix-tray",
-    "cdc-plugin" } )
+    "cdc-plugin", "connector-postgresql" } )
   void examplesAreValid( String name ) throws Exception {
     ObjectNode m = example( name );
     assertEquals( Set.of(), errors( m ), name );
@@ -72,6 +72,15 @@ class ManifestSchemaTest {
     PackageRefusedException e = assertThrows( PackageRefusedException.class, () -> ManifestReader.read( m ),
       "the reader refuses what the schema refuses: " + m );
     assertFalse( e.getMessage().isBlank() );
+  }
+
+  @Test
+  void connectorIdsAreIdsAndUnique() throws Exception {
+    assertEquals( List.of( "postgresql", "cockroachdb" ),
+      ManifestReader.read( example( "connector-postgresql" ) ).provides().connectors() );
+    refused( "connector-postgresql", m -> ( (ArrayNode) m.with( "provides" ).get( "connectors" ) ).add( "postgresql" ) );
+    refused( "connector-postgresql", m -> ( (ArrayNode) m.with( "provides" ).get( "connectors" ) ).add( "Postgres" ) );
+    refused( "connector-postgresql", m -> m.with( "provides" ).put( "connectors", "postgresql" ) );
   }
 
   @Test

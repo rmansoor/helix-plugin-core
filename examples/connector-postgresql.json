@@ -1,0 +1,17 @@
+{
+  "manifestVersion": 1,
+  "id": "connector-postgresql",
+  "name": "PostgreSQL connectors",
+  "version": "0.1.0",
+  "vendor": "Helix",
+  "description": "PostgreSQL and the databases that speak its protocol: CockroachDB, AlloyDB and Greenplum.",
+  "kind": "server",
+  "license": "none",
+  "requires": {
+    "helix": ">=1.1.0 <2.0.0",
+    "java": 17
+  },
+  "provides": {
+    "connectors": ["postgresql", "cockroachdb"]
+  }
+}

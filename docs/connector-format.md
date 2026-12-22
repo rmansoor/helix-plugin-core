@@ -1,0 +1,61 @@
+# Connector plugins: the connector descriptor, version 1 (CWBA-617)
+
+A connector lets Helix read or write one kind of data source: a database through its JDBC driver, or a source that
+has no good JDBC driver (files in cloud storage, MongoDB, REST APIs) through the connector SPI. Connectors are delivered
+as ordinary plugin packages ([package-format.md](package-format.md)); their drivers load in a class loader of their own,
+never from `WEB-INF/lib` or `tomcat/lib`. The design is the Confluence page "Connector plugins: design" (epic CWBA-616).
+
+## In the package
+
+A package carries connectors when its manifest lists them in `provides.connectors`. Each one has a folder in the
+server part:
+
+| Entry | Required | What |
+|---|---|---|
+| `server/connectors/<id>/connector.json` | yes | The descriptor (below). Its `id` must be the folder name. |
+| `server/connectors/<id>/lib/*.jar` | for a bundled driver | The driver and the libraries it needs. Only `.jar` files, no sub-folders. |
+| `server/connectors/<id>/icon.svg` | no | Shown in the console. |
+| `server/connectors/<id>/licenses/` | no (expected for third-party jars) | The licence texts of the jars in `lib/`. |
+
+Nothing else may be in a connector's folder, and every folder under `server/connectors/` must be named in
+`provides.connectors` (and the other way round). The Plugin Manager refuses two installed packages that carry the same
+connector id. One package may carry a family of connectors that share a driver.
+
+## The descriptor, `connector.json`
+
+The JSON schema is [schema/connector.schema.json](../schema/connector.schema.json); examples are in
+[examples/connectors/](../examples/connectors). `ConnectorReader` refuses what the schema refuses, any field the schema
+doesn't name, and, on top:
+
+- a `{placeholder}` in `jdbc.urlTemplate` that names no property, or a stray `{` or `}`;
+- a **secret** property in the URL template: secrets go to the driver as connection properties, never into a URL,
+  which could end up in a log;
+- a URL template that doesn't start with one of `jdbc.urlPrefixes`;
+- `showWhen` or `auth[].properties` naming a property that doesn't exist (or a property showing on itself);
+- a property named twice, or a `default` that doesn't fit its type or isn't one of an enum's values.
+
+| Field | What |
+|---|---|
+| `descriptorVersion` | `1`. A reader refuses a version it does not know. |
+| `id` | `^[a-z][a-z0-9-]{1,63}$`, unique among installed connectors; the folder name. |
+| `name`, `description` | Shown in the console. |
+| `category` | `database`, `warehouse`, `lakehouse`, `files`, `nosql`, `search`, `streaming`, `saas` or `api`. |
+| `kind` | `jdbc` (needs `jdbc`) or `native` (needs `native`). |
+| `jdbc.driverClass` | The `java.sql.Driver` class, loaded from the connector's own class loader. |
+| `jdbc.urlTemplate` | `jdbc:postgresql://{host}:{port}/{database}`; the placeholders are property names. |
+| `jdbc.urlPrefixes` | Prefixes, each ending with `:`, of the URLs this connector accepts. The driver is only ever given such URLs, and report rules (CWBA-298) use them. |
+| `jdbc.kettleType`, `jdbc.platformDialect` | The Kettle database type and platform dialect it reuses for SQL generation, or `GENERIC`. |
+| `jdbc.validationQuery` | For pools and Test connection. |
+| `native.factoryClass` | The class that implements the connector SPI (CWBA-626). |
+| `driver.source` | `bundled` (the default: the jars are in `lib/`) or `customer`. |
+| `driver.files`, `driver.accepted`, `driver.downloadUrl` | For `customer`: the file names the customer supplies (`*` for any characters), which builds load (`versions`, a version range of up to four numbers, and/or `sha256` checksums), and the vendor's page, shown to the administrator. **The server never downloads a driver.** |
+| `properties[]` | The connection form, in order: `name`, `label`, `type` (`string`, `int`, `bool`, `enum`, `file`, `text`), `required`, `default`, `secret`, `values` (enum only), `group` (`basic`, `auth`, `advanced`), `showWhen` (`property` and the values it must `equals`), `help`. A `secret` property is stored encrypted with the server's key, is write-only and is never logged; it has no default. |
+| `auth[]` | Sign-in methods: `id` (`none`, `password`, `key-pair`, `oauth-client-credentials`, `oauth-user`, `iam`, `cloud-identity`, `token`, `kerberos`), `label`, and the `properties` it uses. |
+| `capabilities` | Any of `read`, `write`, `replace`, `upsert`, `bulk-load`, `pushdown`, `browse`, `sql`, `test`, `transactions`; `read` or `write` is required. Helix offers only what is listed. |
+| `limits` | Defaults an administrator may lower: `connectTimeoutSeconds` (1–600), `queryTimeoutSeconds` (1–86400), `fetchSize`, `maxPoolSize` (1–1000). |
+
+## Driver licences
+
+Only drivers whose licence allows redistribution in a commercial product are bundled. The others are `customer`
+drivers. The list of which is which is part of the design and its open questions; until they are answered, no
+connector package bundles a driver.

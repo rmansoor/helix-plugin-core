@@ -43,7 +43,7 @@ for each kind are in [examples/](../examples).
 | `requires.java` | Lowest Java feature version. |
 | `requires.libraries` | Server libraries it needs, checked against the server's `provides.json` (CWBA-554): `name`, a `version` range and optionally the `sha256` of accepted builds (the patched libraries keep one SNAPSHOT version, so the version alone can't tell a patched jar from a stock one). |
 | `requires.plugins` | Other plugins that must be installed: `id` and a `version` range. |
-| `provides` | `contentTypes`, `menus`, `adminTabs`, `restPaths`, `steps`, `jobEntries`: what it adds, so the manager can refuse two plugins that claim the same thing. `bundles`: libraries it carries its own copy of (`studio-common`), so the manager can warn when installed plugins carry different versions. |
+| `provides` | `contentTypes`, `menus`, `adminTabs`, `restPaths`, `steps`, `jobEntries`, `connectors`: what it adds, so the manager can refuse two plugins that claim the same thing. `connectors` names the connectors in `server/connectors/<id>/` ([connector-format.md](connector-format.md)). `bundles`: libraries it carries its own copy of (`studio-common`), so the manager can warn when installed plugins carry different versions. |
 | `permissions` | Platform permissions it adds: `id`, `name`, `defaultRoles`. |
 | `settings` | Files in its own folder that hold an administrator's settings. They are carried over on upgrade and roll back. |
 | `data` | Folders that hold user data or secrets (`root`: `system`, `plugin` or `kettle-home`; `path`; `secret`). Removing the plugin never deletes them unless "Remove data too" is chosen. |

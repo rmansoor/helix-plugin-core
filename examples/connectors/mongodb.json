@@ -1,0 +1,19 @@
+{
+  "descriptorVersion": 1,
+  "id": "mongodb",
+  "name": "MongoDB",
+  "description": "Collections as tables; nested fields become columns.",
+  "category": "nosql",
+  "kind": "native",
+  "native": { "factoryClass": "org.pentaho.helix.connectors.mongodb.MongoConnector" },
+  "properties": [
+    { "name": "uri", "label": "Connection string (without the password)", "type": "string", "required": true },
+    { "name": "database", "label": "Database", "type": "string", "required": true },
+    { "name": "password", "label": "Password", "type": "string", "secret": true, "group": "auth" }
+  ],
+  "auth": [
+    { "id": "password", "label": "Password", "properties": ["password"] },
+    { "id": "none", "label": "No sign-in" }
+  ],
+  "capabilities": ["read", "write", "upsert", "browse", "test"]
+}
