@@ -10,6 +10,7 @@ What it does, story by story:
 | Plugin package format: the `.hpk` file and its `helix-plugin.json` manifest | CWBA-551 | planned |
 | Read, check and resolve packages: checksums, safe unpacking, requirements, clashes | CWBA-552 | planned |
 | Verify package signatures offline against a list of trusted keys; CI signing action | CWBA-553 | [docs/signing.md](docs/signing.md) |
+| Build packages reproducibly; CI action `build-hpk` | CWDI-359 | [docs/package-format.md](docs/package-format.md#building-a-package-cwdi-359) |
 | `helix-plugins` command line (offline mode) | CWBA-564 | planned |
 
 Java 17, no dependency on the Pentaho platform or Kettle. Each push to `main` publishes the SNAPSHOT to this repository's GitHub Packages registry (`org.pentaho.helix:helix-plugin-core`).
