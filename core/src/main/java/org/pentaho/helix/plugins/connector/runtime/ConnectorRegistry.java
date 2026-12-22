@@ -59,6 +59,13 @@ public final class ConnectorRegistry implements AutoCloseable {
   /** Why a connector was left out. {@code where} is its folder. */
   public record Problem( String connectorId, Path where, String message ) { }
 
+  /**
+   * A connector whose customer-supplied driver is missing or not accepted (CWBA-623): not loaded, but listed so an
+   * administrator can see what to supply. {@code drivers} is its folder under {@code system/connector-drivers}.
+   */
+  public record Waiting( ConnectorDescriptor descriptor, String pluginId, Path folder, Path drivers,
+                         CustomerDrivers.Found found ) { }
+
   /** One loaded connector. */
   public static final class Connector {
     private final ConnectorDescriptor descriptor;
@@ -126,10 +133,13 @@ public final class ConnectorRegistry implements AutoCloseable {
 
   private final Map<String, Connector> connectors;
   private final List<Problem> problems;
+  private final List<Waiting> waiting;
   private final boolean registered;
   private volatile boolean closed;
 
-  private ConnectorRegistry( Map<String, Connector> connectors, List<Problem> problems, boolean registered ) {
+  private ConnectorRegistry( Map<String, Connector> connectors, List<Problem> problems, List<Waiting> waiting,
+                             boolean registered ) {
+    this.waiting = waiting;
     this.connectors = connectors;
     this.problems = problems;
     this.registered = registered;
@@ -152,12 +162,25 @@ public final class ConnectorRegistry implements AutoCloseable {
       }
     }
     Collections.sort( plugins );
-    return loadPlugins( plugins, options );
+    return loadPlugins( plugins, systemFolder.resolve( CustomerDrivers.FOLDER ), options );
   }
 
-  /** Loads the connectors of the given plugin folders (each a {@code system/<plugin-id>/}). */
+  /**
+   * Loads the connectors of the given plugin folders (each a {@code system/<plugin-id>/}). Connectors whose driver the
+   * customer supplies wait: see {@link #loadPlugins(List, Path, Options)}.
+   */
   public static ConnectorRegistry loadPlugins( List<Path> pluginFolders, Options options ) throws IOException {
+    return loadPlugins( pluginFolders, null, options );
+  }
+
+  /**
+   * Loads the connectors of the given plugin folders; customer-supplied drivers come from {@code driversFolder}
+   * ({@code system/connector-drivers}, one folder per connector id), checked by {@link CustomerDrivers}.
+   */
+  public static ConnectorRegistry loadPlugins( List<Path> pluginFolders, Path driversFolder, Options options )
+    throws IOException {
     List<Problem> problems = new ArrayList<>();
+    List<Waiting> waiting = new ArrayList<>();
     // read every descriptor first, so an id found twice can be refused in both places
     Map<String, List<Found>> byId = new TreeMap<>();
     for ( Path plugin : pluginFolders ) {
@@ -211,13 +234,21 @@ public final class ConnectorRegistry implements AutoCloseable {
       }
       Found f = found.get( 0 );
       ConnectorDescriptor d = f.descriptor();
-      if ( d.driver().source() == ConnectorDescriptor.Driver.Source.CUSTOMER ) {
-        // customer-supplied drivers are checked and added by CWBA-623
-        problems.add( new Problem( d.id(), f.folder(), "its driver is supplied by the customer, which this version "
-          + "doesn't support yet" ) );
-        continue;
-      }
       List<URL> jars = jars( f.folder().resolve( ConnectorDescriptor.LIB ) );
+      if ( d.driver().source() == ConnectorDescriptor.Driver.Source.CUSTOMER ) {
+        // the jars the customer supplied, each one checked against the accepted builds (CWBA-623)
+        Path drivers = driversFolder == null ? null : CustomerDrivers.folder( driversFolder, d.id() );
+        CustomerDrivers.Found supplied = CustomerDrivers.find( d, driversFolder );
+        if ( !supplied.ready() ) {
+          waiting.add( new Waiting( d, f.pluginId(), f.folder(), drivers, supplied ) );
+          problems.add( new Problem( d.id(), f.folder(), supplied.reason() ) );
+          continue;
+        }
+        jars = new ArrayList<>( jars );
+        for ( Path p : supplied.jars() ) {
+          jars.add( p.toUri().toURL() );
+        }
+      }
       if ( d.kind() == ConnectorDescriptor.Kind.JDBC && jars.isEmpty() ) {
         problems.add( new Problem( d.id(), f.folder(), "lib/ holds no jar with its driver" ) );
         continue;
@@ -242,7 +273,7 @@ public final class ConnectorRegistry implements AutoCloseable {
       loaded.put( d.id(), new Connector( d, f.pluginId(), f.folder(), loader, shim ) );
     }
     return new ConnectorRegistry( Collections.synchronizedMap( loaded ), List.copyOf( problems ),
-      options.registerWithDriverManager() );
+      List.copyOf( waiting ), options.registerWithDriverManager() );
   }
 
   private record Found( ConnectorDescriptor descriptor, String pluginId, Path folder ) { }
@@ -303,6 +334,11 @@ public final class ConnectorRegistry implements AutoCloseable {
   /** The connectors that were left out, and why. */
   public List<Problem> problems() {
     return problems;
+  }
+
+  /** The connectors waiting for a customer-supplied driver (CWBA-623), by id. */
+  public List<Waiting> waiting() {
+    return waiting;
   }
 
   /** Unloads every connector: shims leave DriverManager, drivers are deregistered, loaders closed. */

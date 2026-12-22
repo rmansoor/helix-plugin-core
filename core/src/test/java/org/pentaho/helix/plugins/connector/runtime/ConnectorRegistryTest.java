@@ -191,6 +191,8 @@ class ConnectorRegistryTest {
     assertEquals( List.of( "fake-one" ), r.connectors().stream().map( Connector::id ).toList() );
     List<String> left = r.problems().stream().map( ConnectorRegistry.Problem::connectorId ).sorted().toList();
     assertEquals( List.of( "broken", "nojar", "nothing", "renamed", "twice", "twice", "vendor" ), left );
+    // the customer-supplied one waits for its driver and says so (CWBA-623)
+    assertEquals( List.of( "vendor" ), r.waiting().stream().map( w -> w.descriptor().id() ).toList() );
     r.problems().forEach( p -> assertFalse( p.message().isBlank() ) );
     assertTrue( r.connector( "twice" ).isEmpty() );
   }
