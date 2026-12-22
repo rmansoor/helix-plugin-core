@@ -1,6 +1,6 @@
 # plugins.yaml: the plugins an installation must have (CWBA-566)
 
-`plugins.yaml` lists the plugins and versions a Helix server (or a PDI installation) must have, and the folder its
+`plugins.yaml` lists the plugins and versions a Helix server (or a PDI or Carte machine, see below) must have, and the folder its
 packages come from. The server reads `pentaho-solutions/system/plugins.yaml`, or the file named by the
 `HELIX_PLUGINS_FILE` environment variable, at every start. It stages what it takes to match the file, then applies
 it in the same start. Docker images, config maps and Ansible roles can carry the file, so nobody has to click
@@ -48,12 +48,39 @@ Each plugin that can't be matched is reported, and the rest goes ahead.
 helix-plugins --server <pentaho-solutions/system> plan plugins.yaml
 ```
 
-This shows each step (`install`, `upgrade`, `remove`, `problem`) and changes nothing. `--json` gives the steps as
+This shows each step (`install`, `upgrade`, `remove`, `problem`) and changes nothing. Every package an install or
+upgrade would use is checked first, as for an install: a package that is unsigned, signed by a key the installation
+doesn't trust, or changed after signing (a checksum doesn't match) is shown as a `problem` with the reason. `--json` gives the steps as
 JSON. Exit codes:
 - 0: there are changes;
 - 2: everything is in place;
-- 4: at least one plugin can't be matched;
+- 4: at least one plugin can't be matched, or its package is refused;
 - 1: the file is invalid.
+
+## PDI and Carte machines (CWDI-362)
+
+A PDI or Carte machine uses the same file format, the same steps and the same package checks as the server: the
+signature against the installation's trusted keys (`plugins/.plugin-manager/trusted-keys.json`), the checksums, and
+the requirements (the installation's Kettle line). There is no weaker path: `allow-unsigned` in
+`plugins/.plugin-manager/plugin-manager.properties` lets unsigned packages through, as on a server, and never a bad
+signature or a changed package.
+
+- **At Kettle's start:** Spoon, Pan, Kitchen and Carte read `data-integration/plugins.yaml`, or the file
+  `HELIX_PLUGINS_FILE` names, when the installation's `plugins/.plugin-manager` folder exists (it holds the trusted
+  keys). They stage what it takes to match the file, then apply it before the plugins load. Each refused package is an
+  error line in Kettle's log; Kettle starts with what it has. The file applies only to `data-integration/plugins`,
+  never to `~/.kettle/plugins`.
+- **From a start-up script:** while nothing runs from the installation,
+
+  ```
+  pdi-plugins --pdi data-integration/plugins apply plugins.yaml      # Linux and macOS
+  pdi-plugins.cmd --pdi data-integration\plugins apply plugins.yaml  # Windows
+  ```
+
+  stages and applies in one step. It refuses while Spoon, Carte or another Kettle process runs from that folder
+  (exit 6). The exit code is 4 when a plugin can't be matched or its package is refused; the rest is applied.
+- **Checking first:** `pdi-plugins --pdi data-integration/plugins plan plugins.yaml` (as above; changes nothing).
+- **Sign-in plugins** don't exist on PDI, so every listed plugin can be upgraded or removed this way.
 
 ## The file is checked strictly
 

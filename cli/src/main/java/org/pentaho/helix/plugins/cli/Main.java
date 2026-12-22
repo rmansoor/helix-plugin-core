@@ -34,6 +34,8 @@ import org.pentaho.helix.plugins.stage.Applier;
 import org.pentaho.helix.plugins.stage.Layout;
 import org.pentaho.helix.plugins.stage.PluginLock;
 import org.pentaho.helix.plugins.stage.Stager;
+import org.pentaho.helix.plugins.stage.PackageCheck;
+import org.pentaho.helix.plugins.wanted.WantedApply;
 import org.pentaho.helix.plugins.wanted.WantedPlan;
 import org.pentaho.helix.plugins.wanted.WantedState;
 
@@ -74,8 +76,10 @@ public final class Main {
     "  rollback <id>               stage putting the kept previous version back",
     "  cancel <id>                 drop a waiting change",
     "  plan                        show what the next start will apply",
-    "  plan <plugins.yaml>         show what it takes to match a wanted-state file; changes nothing",
+    "  plan <plugins.yaml>         show what it takes to match a wanted-state file, packages checked; changes nothing",
     "  apply                       apply waiting changes now; only while nothing runs from the installation",
+    "  apply <plugins.yaml>        pdi-plugins: match a wanted-state file now (stage and apply), for a PDI or",
+    "                              Carte start-up script; packages get the same checks as any install",
     "",
     "options: --json  --yes (no questions)  --kettle-line <9.4|10.1|11.1> (pdi-plugins)",
     "online:  the token is in --token-file (yours only, like an ssh key) or HELIX_PLUGINS_TOKEN; plain HTTP only",
@@ -247,7 +251,7 @@ public final class Main {
         case "remove" -> remove( inst, r, a );
         case "rollback" -> rollback( inst, r, a );
         case "cancel" -> cancel( inst, r, id( a ) );
-        case "apply" -> apply( inst, r );
+        case "apply" -> a.words.size() > 1 ? applyWanted( inst, r, Path.of( a.words.get( 1 ) ) ) : apply( inst, r );
         default -> throw new IllegalArgumentException( "unknown command " + command );
       };
     } catch ( PackageRefusedException e ) {
@@ -447,7 +451,11 @@ public final class Main {
     places.pending().forEach( c -> pending.add( c.id() ) );
     List<WantedPlan.Available> available = wanted.packages().isPresent()
       ? WantedPlan.scan( wanted.packages().get() ) : List.of();
-    WantedPlan plan = WantedPlan.compute( wanted, installed, builtIn, pending, id -> false, available );
+    // every package the plan would use gets the checks of an install: a bad checksum or signature is a problem
+    List<String> warnings = new ArrayList<>();
+    WantedPlan plan = WantedApply.verify( WantedPlan.compute( wanted, installed, builtIn, pending, id -> false,
+      available ), inst.trustedKeys(), inst.allowUnsigned(), m -> inst.target( others( inst, m.id() ), warnings ) );
+    warnings.stream().distinct().forEach( r::warning );
     r.json.put( "file", file.toAbsolutePath().normalize().toString() );
     r.json.put( "removeOthers", wanted.removeOthers() );
     ArrayNode steps = r.json.putArray( "steps" );
@@ -562,37 +570,35 @@ public final class Main {
     if ( !Files.isRegularFile( f ) ) {
       throw new IOException( file + " is not a file" );
     }
-    PluginPackage pkg = PluginPackage.open( f, f.getFileName().toString(), Limits.DEFAULT );
-    try {
-      SignatureVerifier.Verified v = SignatureVerifier.verify( pkg, inst.trustedKeys(), inst.allowUnsigned() );
-      Manifest m = pkg.manifest();
-      r.json.put( "id", m.id() );
-      r.json.put( "version", m.version().toString() );
-      r.json.put( "sha256", pkg.sha256() );
-      r.json.put( "signedBy", v.keyId().orElse( null ) );
-      if ( !v.signed() ) {
-        r.warning( "The package is not signed; it is accepted only because allow-unsigned is set in "
-          + Installation.SETTINGS + "." );
-      }
-      List<String> warnings = new ArrayList<>();
-      List<Manifest> others = new ArrayList<>();
-      for ( Manifest o : new Places( inst, clock ).installed() ) {
-        if ( !o.id().equals( m.id() ) ) {
-          others.add( o );
-        }
-      }
-      Resolver.Result res = Resolver.check( m, inst.target( others, warnings ) );
-      warnings.addAll( res.warnings() );
-      warnings.forEach( r::warning );
-      if ( !res.ok() ) {
-        throw new PackageRefusedException( res.refusals() );
-      }
-      r.verified = v;
-      return pkg;
-    } catch ( PackageRefusedException | IOException | RuntimeException e ) {
-      pkg.close();
-      throw e;
+    List<String> warnings = new ArrayList<>();
+    // the same checks as every install, on the server and at Kettle's start-up (CWDI-362)
+    PackageCheck.Checked c = PackageCheck.check( f, f.getFileName().toString(), inst.trustedKeys(),
+      inst.allowUnsigned(), m -> inst.target( others( inst, m.id() ), warnings ) );
+    PluginPackage pkg = c.pkg();
+    Manifest m = pkg.manifest();
+    r.json.put( "id", m.id() );
+    r.json.put( "version", m.version().toString() );
+    r.json.put( "sha256", pkg.sha256() );
+    r.json.put( "signedBy", c.verified().keyId().orElse( null ) );
+    if ( !c.verified().signed() ) {
+      r.warning( "The package is not signed; it is accepted only because allow-unsigned is set in "
+        + Installation.SETTINGS + "." );
     }
+    warnings.addAll( c.warnings() );
+    warnings.forEach( r::warning );
+    r.verified = c.verified();
+    return pkg;
+  }
+
+  /** The installed plugins other than {@code id}, which a package's requirements are checked against. */
+  private List<Manifest> others( Installation inst, String id ) throws IOException {
+    List<Manifest> others = new ArrayList<>();
+    for ( Manifest o : new Places( inst, clock ).installed() ) {
+      if ( !o.id().equals( id ) ) {
+        others.add( o );
+      }
+    }
+    return others;
   }
 
   private int verify( Installation inst, Report r, String file ) throws IOException, PackageRefusedException {
@@ -674,6 +680,52 @@ public final class Main {
     }
     r.line( "No change of " + id + " is waiting." );
     return NOTHING_TO_DO;
+  }
+
+  /**
+   * {@code pdi-plugins apply plugins.yaml} (CWDI-362): stages what it takes to match the file, with the checks of any
+   * install, and applies it now. For the start-up script of a PDI or Carte machine, before Kettle starts.
+   */
+  private int applyWanted( Installation inst, Report r, Path file ) throws IOException, Refused {
+    if ( !inst.isPdi() ) {
+      throw new IllegalArgumentException( "apply <plugins.yaml> is for PDI and Carte machines; a Helix server applies "
+        + "its own plugins.yaml at every start (or check it with plan <plugins.yaml>)" );
+    }
+    WantedState wanted;
+    try {
+      wanted = WantedState.read( file );
+    } catch ( WantedState.Invalid e ) {
+      throw new Refused( ERROR, e.getMessage() );
+    }
+    Optional<String> running = processes.runningFrom( inst.home );
+    if ( running.isPresent() ) {
+      throw new Refused( SAFETY, "A process runs from " + inst.home + " (" + running.get() + "). Stop it first: "
+        + "Kettle applies " + file.getFileName() + " at its next start anyway." );
+    }
+    if ( inst.kettleLine().isEmpty() ) {
+      r.warning( "The Kettle line of " + inst.home + " could not be found (no lib/kettle-core jar); give --kettle-line" );
+    }
+    r.json.put( "file", file.toAbsolutePath().normalize().toString() );
+    ArrayNode steps = r.json.putArray( "steps" );
+    boolean problems = false;
+    for ( WantedApply.Result x : WantedApply.stage( inst.layout, wanted, inst.kettleLine().orElse( null ), clock ) ) {
+      ObjectNode o = steps.addObject();
+      o.put( "kind", x.kind().json() );
+      o.put( "id", x.id() );
+      o.put( "from", x.from() );
+      o.put( "to", x.to() );
+      o.put( "message", x.message() );
+      o.put( "sha256", x.sha256() );
+      o.put( "signedBy", x.signedBy() );
+      if ( x.kind() == WantedPlan.Kind.PROBLEM ) {
+        problems = true;
+        r.error( x.id() + ": " + x.message() );
+      } else if ( x.kind() != WantedPlan.Kind.KEEP ) {
+        r.line( "staged: " + x.kind().json() + " " + x.id() + ( x.to() == null ? "" : " " + x.to() ) );
+      }
+    }
+    int applied = apply( inst, r );
+    return problems ? REQUIREMENT : applied;
   }
 
   private int apply( Installation inst, Report r ) throws IOException, Refused {

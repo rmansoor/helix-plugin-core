@@ -109,7 +109,8 @@ helix-plugins --url <https://host/pentaho> --account <script account> --token-fi
 | `list` | the plugin folders, with id and version for those the manager installed, and waiting changes | 0 |
 | `status` | waiting changes, an apply cut off by a crash, changes that failed | 0; 2 when nothing waits |
 | `plan` | what the next start will apply | 0; 2 when nothing waits |
-| `plan <plugins.yaml>` | what it takes to match a plugins.yaml; changes nothing | 0 changes; 2 all in place; 4 something can't be matched; 1 bad file |
+| `plan <plugins.yaml>` | what it takes to match a plugins.yaml, every package checked as for an install; changes nothing | 0 changes; 2 all in place; 4 something can't be matched or is refused; 1 bad file |
+| `apply <plugins.yaml>` | pdi-plugins only: stages and applies what it takes to match a plugins.yaml, while nothing runs (start-up scripts) | 0; 2; 4 something can't be matched or is refused; 6 something runs |
 | `verify <file.hpk>` | checks a package as `install` would, and stages nothing | 0; 4; 5 |
 | `install <file.hpk>` (or `--file <file.hpk>`) | stages an install | 3; refused: 4, 5 or 6 |
 | `install --bundle <bundle.zip>` | stages the installs and upgrades an offline bundle's plugins.yaml needs | 3; 2; refused: 4 or 5 |
@@ -190,6 +191,10 @@ remove-others: false                 # the default; true removes Plugin Manager 
 - **Built-in plugins** are never removed. Sign-in plugins are installed when missing, but never changed this way.
 - **Problems don't stop the start.** Anything that can't be matched is reported on the Plugins page and in the log,
   the rest goes ahead, and every start tries again.
+
+PDI and Carte machines use the same file (`data-integration/plugins.yaml`, or `HELIX_PLUGINS_FILE`) with the same
+checks: Kettle applies it at its start, or a start-up script runs `pdi-plugins --pdi data-integration/plugins apply
+plugins.yaml`.
 
 Check a file before you use it: `helix-plugins --server <system> plan plugins.yaml`. All the rules are in
 [wanted-state.md](https://github.com/rmansoor/helix-plugin-core/blob/main/docs/wanted-state.md).

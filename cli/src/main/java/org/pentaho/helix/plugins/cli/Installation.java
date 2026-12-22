@@ -1,17 +1,10 @@
 package org.pentaho.helix.plugins.cli;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Properties;
-import java.util.jar.JarFile;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import org.pentaho.helix.plugins.PackageRefusedException;
 import org.pentaho.helix.plugins.Refusal;
 import org.pentaho.helix.plugins.manifest.Manifest;
@@ -19,6 +12,7 @@ import org.pentaho.helix.plugins.resolve.Resolver;
 import org.pentaho.helix.plugins.resolve.ServerFacts;
 import org.pentaho.helix.plugins.sign.TrustedKeys;
 import org.pentaho.helix.plugins.stage.Layout;
+import org.pentaho.helix.plugins.stage.PluginSettings;
 
 /**
  * The installation the command line works on: a Helix server's {@code pentaho-solutions/system} folder or a PDI
@@ -28,11 +22,9 @@ import org.pentaho.helix.plugins.stage.Layout;
 final class Installation {
 
   /** The trusted-keys list, next to the Plugin Manager's other files (the same file the server reads). */
-  static final String TRUSTED_KEYS = "trusted-keys.json";
+  static final String TRUSTED_KEYS = PluginSettings.TRUSTED_KEYS;
   /** The settings file; {@code allow-unsigned=true} is the only way to accept unsigned packages, for development. */
-  static final String SETTINGS = "plugin-manager.properties";
-
-  private static final Pattern KETTLE_JAR = Pattern.compile( "^kettle-core-(\\d+)\\.(\\d+)[.\\-].*\\.jar$" );
+  static final String SETTINGS = PluginSettings.SETTINGS;
 
   final Layout layout;
   /** The folder whose processes must be stopped before {@code apply}: the server or data-integration folder. */
@@ -96,20 +88,11 @@ final class Installation {
   }
 
   TrustedKeys trustedKeys() throws IOException {
-    Path f = layout.root().resolve( TRUSTED_KEYS );
-    return Files.isRegularFile( f ) ? TrustedKeys.read( f ) : TrustedKeys.of( List.of() );
+    return PluginSettings.trustedKeys( layout );
   }
 
   boolean allowUnsigned() throws IOException {
-    Path f = layout.root().resolve( SETTINGS );
-    if ( !Files.isRegularFile( f ) ) {
-      return false;
-    }
-    Properties p = new Properties();
-    try ( InputStream in = Files.newInputStream( f ) ) {
-      p.load( in );
-    }
-    return Boolean.parseBoolean( p.getProperty( "allow-unsigned", "false" ).trim() );
+    return PluginSettings.allowUnsigned( layout );
   }
 
   /** What a package is checked against, and any warning about what could not be checked. */
@@ -136,32 +119,6 @@ final class Installation {
    * is 10.1); otherwise the jar name does ({@code kettle-core-9.4.0.0-343.jar} is 9.4).
    */
   Optional<String> kettleLine() throws IOException {
-    if ( kettleLineOption != null ) {
-      return Optional.of( kettleLineOption );
-    }
-    Path lib = home.resolve( "lib" );
-    if ( !Files.isDirectory( lib ) ) {
-      return Optional.empty();
-    }
-    List<Path> jars = new ArrayList<>();
-    try ( Stream<Path> files = Files.list( lib ) ) {
-      files.filter( f -> f.getFileName().toString().startsWith( "kettle-core-" ) ).sorted().forEach( jars::add );
-    }
-    for ( Path jar : jars ) {
-      try ( JarFile j = new JarFile( jar.toFile() ) ) {
-        String upstream = j.getManifest() == null ? null
-          : j.getManifest().getMainAttributes().getValue( "Implementation-Upstream" );
-        if ( upstream != null && upstream.matches( "\\d+\\.\\d+" ) ) {
-          return Optional.of( upstream );
-        }
-      } catch ( IOException ignored ) {
-        // fall back to the name
-      }
-      Matcher m = KETTLE_JAR.matcher( jar.getFileName().toString() );
-      if ( m.matches() && Integer.parseInt( m.group( 1 ) ) >= 9 ) {
-        return Optional.of( m.group( 1 ) + "." + m.group( 2 ) );
-      }
-    }
-    return Optional.empty();
+    return kettleLineOption != null ? Optional.of( kettleLineOption ) : PluginSettings.kettleLine( home );
   }
 }

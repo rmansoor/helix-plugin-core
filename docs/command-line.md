@@ -44,7 +44,12 @@ the second is refused, `upgrade` decides install or upgrade per part, `remove`, 
 part, and `list` shows the manager's plugins in `kettle/plugins` (with `parts` in `--json`) but not Kettle's own.
 
 `plan <plugins.yaml>` shows what it takes to match a wanted-state file (docs/wanted-state.md) and changes nothing:
-exit 0 changes, 2 everything in place, 4 something can't be matched.
+exit 0 changes, 2 everything in place, 4 something can't be matched. Every package it would use gets the checks of an
+install (signature, checksums, requirements); a refused one is a `problem` (exit 4).
+
+`apply <plugins.yaml>` (pdi-plugins only) stages and applies what it takes to match the file, while nothing runs from
+the installation, for a PDI or Carte start-up script (docs/wanted-state.md, CWDI-362). Exit 4 when something can't be
+matched or is refused; the rest is applied.
 
 `bundle --for plugins.yaml --out bundle.zip` and `install --bundle bundle.zip`: offline bundles, see docs/wanted-state.md.
 
