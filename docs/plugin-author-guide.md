@@ -4,7 +4,8 @@ This guide is for the people who build our own plugins: Studio, Helix server, an
 turn a plugin into a package the Plugin Manager installs. The format itself is in
 [package-format.md](https://github.com/rmansoor/helix-plugin-core/blob/main/docs/package-format.md), and the manifest schema is
 [schema/helix-plugin.schema.json](https://github.com/rmansoor/helix-plugin-core/blob/main/schema/helix-plugin.schema.json). [examples/](https://github.com/rmansoor/helix-plugin-core/tree/main/examples) has one manifest per
-kind.
+kind. Connector plugins have their own
+[connector author guide](https://github.com/rmansoor/helix-plugin-core/blob/main/docs/connector-author-guide.md).
 
 ## The short version
 
