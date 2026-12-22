@@ -15,6 +15,7 @@ import org.pentaho.helix.connector.spi.SourceConnector;
 import org.pentaho.helix.connector.spi.TableRef;
 import org.pentaho.helix.connector.spi.TableSchema;
 import org.pentaho.helix.connector.spi.WriteMode;
+import org.pentaho.helix.connector.spi.WriteRequest;
 
 /** A native connector through its SPI, made in the connector's own class loader by the registry. */
 final class NativeSource implements Source {
@@ -73,7 +74,11 @@ final class NativeSource implements Source {
 
   @Override
   public long write( TableSchema schema, WriteMode mode, List<Object[]> rows ) {
-    return session().write( schema.table(), mode, Rows.of( schema, rows ) ).rowsWritten();
+    // UPSERT matches on the fixture's key, its first column (CWBA-727).
+    WriteRequest request = mode == WriteMode.UPSERT
+      ? WriteRequest.upsert( schema.columns().get( 0 ).name() ).checkAgainst( schema )
+      : WriteRequest.of( mode );
+    return session().write( schema.table(), request, Rows.of( schema, rows ) ).rowsWritten();
   }
 
   @Override

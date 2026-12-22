@@ -72,7 +72,7 @@ Numbers refer to the connector design, section 9.
 | 4 | Browsing lists the fixture table | native connectors without `browse` |
 | 4 | The fixture's columns, in order, map to the expected portable types (JDBC types through `JdbcTypes`) | |
 | 5 | A full read, a projection, a filter (`=` and `<>` on the key) and a limit each give exactly the expected rows. Rows come in any order, and decimals compare by value | |
-| 6 | Write: append, replace and upsert round-trip every type. A connector that doesn't declare `write` must refuse with `UNSUPPORTED` | JDBC upsert (dialect SQL the platform owns) |
+| 6 | Write: append, replace and upsert round-trip every type; upsert goes through a `WriteRequest` keyed on the fixture's first column. A connector that doesn't declare `write` must refuse with `UNSUPPORTED` | JDBC upsert (dialect SQL the platform owns) |
 | 7 | No secret value (four characters or more) shows on standard out or error, in java.util.logging at any level, or in any exception message, cause or suppressed exception the kit saw. Run last | |
 | 8 | Unloading the connector leaves no thread with its class loader, and the loader is garbage-collected. The connector then loads again and works | |
 

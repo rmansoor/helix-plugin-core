@@ -113,8 +113,16 @@ the points that matter most when you write one:
   connector gives the same rows for the same request.
 - Return rows as a `RowStream` that pulls from the source as it is read. Make `cancel()` stop a blocked read (for
   example by closing the HTTP response): `Rows.of(schema, iterator, onClose)` runs `onClose` on cancel too.
-- `write(table, mode, rows)` only when the descriptor lists `write` (and `replace`/`upsert` for those modes);
-  otherwise throw `ConnectorException` with reason `UNSUPPORTED`.
+- `write(table, request, rows)` only when the descriptor lists `write` (and `replace`/`upsert` for those modes);
+  otherwise throw `ConnectorException` with reason `UNSUPPORTED`. The request (`WriteRequest`) holds the mode and, for
+  `UPSERT`, the key columns to match rows on; check them with `request.checkAgainst(schema)`. Its default calls the
+  older `write(table, mode, rows)`, so a connector written before CWBA-727 keeps working, but only the new form gets
+  the keys.
+- List `replace` together with `transactions` only when a replace is atomic: anyone reading the table sees the old
+  rows or the new ones, never an empty or half-written table, and a failed replace leaves the old rows (a delete and
+  insert in one transaction, or loading a new table and swapping it in). Helix offers REPLACE only to connectors that
+  list both. A connector that can only truncate and then load should list `replace` without `transactions`, and
+  Helix will append instead.
 
 ## 5. Secrets and messages
 
