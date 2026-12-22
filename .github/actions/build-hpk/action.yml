@@ -1,0 +1,64 @@
+name: build-hpk
+description: >-
+  Builds a Helix plugin package (.hpk) as docs/package-format.md describes: the manifest (with the version replaced
+  when one is given), the server/ and pdi/ parts, sbom.json and SHA256SUMS. Entries are sorted and carry one fixed
+  time, so the same input gives the same bytes. The package is read back with the library's own reader before it is
+  kept. It is not signed: run sign-hpk afterwards. Needs Java 17 or later and Maven on the runner (ubuntu-latest has
+  Maven; set up Java first).
+
+inputs:
+  manifest:
+    description: Path of the plugin's helix-plugin.json
+    required: true
+  version:
+    description: Version to write into the manifest (empty = keep the manifest's)
+    default: ''
+  server:
+    description: Folder whose contents become server/ (kinds server and both)
+    default: ''
+  pdi:
+    description: Folder whose contents become pdi/, the Kettle plugin folder's contents (kinds pdi and both)
+    default: ''
+  sbom:
+    description: Path of the CycloneDX software bill of materials (JSON)
+    required: true
+  out:
+    description: Folder to write <id>-<version>.hpk into
+    default: dist
+
+outputs:
+  package:
+    description: Path of the package written
+    value: ${{ steps.pack.outputs.package }}
+
+runs:
+  using: composite
+  steps:
+    # The packer is built from this action's own checkout, so writer and reader are the same version of the code.
+    - name: Build the packer
+      shell: bash
+      env:
+        ROOT: ${{ github.action_path }}/../../..
+      run: |
+        set -euo pipefail
+        java -version 2>&1 | head -1
+        cp="$RUNNER_TEMP/build-hpk.classpath"
+        "$ROOT/.github/scripts/retry-downloads.sh" mvn -B -ntp -q -f "$ROOT/pom.xml" -pl core -DskipTests \
+          package dependency:build-classpath -Dmdep.includeScope=runtime -Dmdep.outputFile="$cp"
+        echo "BUILD_HPK_CP=$(cd "$ROOT" && pwd)/core/target/helix-plugin-core.jar:$(cat "$cp")" >> "$GITHUB_ENV"
+    - name: Build the package
+      id: pack
+      shell: bash
+      env:
+        MANIFEST: ${{ inputs.manifest }}
+        VERSION: ${{ inputs.version }}
+        SERVER: ${{ inputs.server }}
+        PDI: ${{ inputs.pdi }}
+        SBOM: ${{ inputs.sbom }}
+        OUT: ${{ inputs.out }}
+      run: |
+        set -euo pipefail
+        pkg=$(java -cp "$BUILD_HPK_CP" org.pentaho.helix.plugins.pkg.PackageWriter --manifest "$MANIFEST" \
+          --version "$VERSION" --server "$SERVER" --pdi "$PDI" --sbom "$SBOM" --out "$OUT")
+        echo "Built $pkg ($(sha256sum "$pkg" | cut -c1-64))"
+        echo "package=$pkg" >> "$GITHUB_OUTPUT"

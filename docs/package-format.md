@@ -87,3 +87,33 @@ Checked against the plugins as installed on a Helix server and in their reposito
 The PDI plugins get one package per Kettle line where their jars differ (CWDI-359); their step ids are filled in when
 each repository writes its manifest. Each plugin's `license` is its entitlement id (the PDI plugins already use
 `plugin.<name>`, for example `plugin.cdc`).
+
+## Building a package (CWDI-359)
+
+`PackageWriter` in the library builds a package; release workflows call it through the composite action
+[`.github/actions/build-hpk`](../.github/actions/build-hpk/action.yml), then sign the result with `sign-hpk`:
+
+```yaml
+- uses: actions/setup-java@v5           # Java 17 or later
+  with: { distribution: temurin, java-version: '21' }
+- id: hpk
+  uses: rmansoor/helix-plugin-core/.github/actions/build-hpk@main
+  with:
+    manifest: helix-plugin.json          # kept in the plugin's repository
+    version: ${{ steps.version.outputs.version }}   # written into the manifest; the file in the repository keeps 0.0.0
+    pdi: target/hpk/pdi                  # the contents of plugins/<id>/ (or server: for system/<id>/)
+    sbom: target/bom.json                # CycloneDX, for example from cyclonedx-maven-plugin
+    out: dist
+# then sign-hpk with package: ${{ steps.hpk.outputs.package }}
+```
+
+The writer:
+
+- takes every plain file under the part folders (a link or special file is refused; empty folders are not kept);
+- writes the manifest in one fixed layout, with the version given, and refuses a manifest the reader would refuse;
+- writes `SHA256SUMS` sorted by path;
+- stores entries sorted by path, all with the time 1980-01-01 12:00 and no extended-time field, so the same input
+  built with the same Java gives the same bytes in any time zone;
+- reads the package back with `PluginPackage.open` before it replaces an existing file of the same name.
+
+Unix file modes are not stored: a package carries no executable files.
