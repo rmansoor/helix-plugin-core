@@ -1,6 +1,7 @@
 package org.pentaho.helix.plugins.connector.runtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -316,6 +317,37 @@ class ConnectorRegistryTest {
   }
 
   /** Connects once (so the fake driver registers itself with DriverManager) and keeps nothing but a weak reference. */
+  @Test
+  void aNativeDriverKeepsOneLoaderThatLoadingAgainReuses() throws Exception {
+    Path system = system();
+    Path folder = FakeDrivers.install( work, system, "connector-native", "fake-native", 1 );
+    Files.writeString( folder.resolve( "connector.json" ), FakeDrivers.descriptor( "fake-native", FakeDrivers.DRIVER )
+      .replace( "\"capabilities\"", "\"driver\":{\"source\":\"bundled\",\"nativeCode\":true},\"capabilities\"" ) );
+    ConnectorRegistry first = load( system );
+    assertEquals( List.of(), first.problems() );
+    Connector c1 = first.connector( "fake-native" ).orElseThrow();
+    assertTrue( c1.descriptor().driver().nativeCode() );
+    try ( Connection con = c1.connect( "jdbc:fakedb:fake-native:a", props( "a" ) ) ) {
+      assertEquals( "1", con.getCatalog() );
+    }
+    ClassLoader kept = c1.classLoader();
+    first.close();
+    ConnectorRegistry again = load( system );
+    Connector c2 = again.connector( "fake-native" ).orElseThrow();
+    assertSame( kept, c2.classLoader(), "loading again reuses the native driver's loader" );
+    try ( Connection con = c2.connect( "jdbc:fakedb:fake-native:a", props( "a" ) ) ) {
+      assertEquals( "1", con.getCatalog(), "the kept loader still works after the first registry closed" );
+    }
+    again.close();
+    FakeDrivers.jar( work, folder.resolve( "lib/fakedb-1.jar" ), 2 );
+    ConnectorRegistry upgraded = load( system );
+    Connector c3 = upgraded.connector( "fake-native" ).orElseThrow();
+    assertNotSame( kept, c3.classLoader(), "other jars get a loader of their own" );
+    try ( Connection con = c3.connect( "jdbc:fakedb:fake-native:a", props( "a" ) ) ) {
+      assertEquals( "2", con.getCatalog() );
+    }
+  }
+
   private static WeakReference<ClassLoader> use( ConnectorRegistry r ) throws Exception {
     Connector c = r.connector( "fake-one" ).orElseThrow();
     try ( Connection con = DriverManager.getConnection( "jdbc:fakedb:fake-one:x", props( "a" ) ) ) {

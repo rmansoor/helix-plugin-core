@@ -22,6 +22,7 @@ import java.util.Properties;
 import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.pentaho.helix.plugins.PackageRefusedException;
 import org.pentaho.helix.plugins.connector.ConnectorDescriptor;
@@ -49,6 +50,14 @@ public final class ConnectorRegistry implements AutoCloseable {
 
   /** Packages a connector shares with the server: the connector SPI (CWBA-626). */
   public static final List<String> SHARED_PACKAGES = List.of( "org.pentaho.helix.connector.spi." );
+
+  /**
+   * Class loaders of drivers with native code ({@code driver.nativeCode}), kept for the JVM's life: such a driver's
+   * native library holds its classes, so the loader could never be unloaded, and a new one each time the connector
+   * loads would leave one more copy behind. Keyed by connector id, the jars' SHA-256 and the host loader; a new
+   * version of the jars gets a new loader, and the old one stays until the JVM stops.
+   */
+  private static final Map<String, ConnectorClassLoader> NATIVE = new ConcurrentHashMap<>();
 
   /**
    * @param host                      the loader shared packages come from (the server's)
@@ -331,8 +340,22 @@ public final class ConnectorRegistry implements AutoCloseable {
         problems.add( new Problem( d.id(), f.folder(), "lib/ holds no jar with its driver" ) );
         continue;
       }
-      ConnectorClassLoader loader = new ConnectorClassLoader( d.id(), jars.toArray( new URL[ 0 ] ), options.host(),
-        options.sharedPackages() );
+      ConnectorClassLoader loader;
+      if ( d.driver().nativeCode() ) {
+        String key;
+        try {
+          key = nativeKey( d.id(), jars, options );
+        } catch ( IOException ex ) {
+          problems.add( new Problem( d.id(), f.folder(), "its jars can't be read: " + ex.getMessage() ) );
+          continue;
+        }
+        List<URL> urls = jars;
+        loader = NATIVE.computeIfAbsent( key, k -> new ConnectorClassLoader( d.id(), urls.toArray( new URL[ 0 ] ),
+          options.host(), options.sharedPackages() ) );
+      } else {
+        loader = new ConnectorClassLoader( d.id(), jars.toArray( new URL[ 0 ] ), options.host(),
+          options.sharedPackages() );
+      }
       DriverShim shim = null;
       if ( d.kind() == ConnectorDescriptor.Kind.JDBC ) {
         String driverClass = d.jdbc().driverClass();
@@ -343,7 +366,9 @@ public final class ConnectorRegistry implements AutoCloseable {
           } catch ( SQLException ex ) {
             problems.add( new Problem( d.id(), f.folder(), "can't be registered with DriverManager: "
               + ex.getMessage() ) );
-            closeQuietly( loader );
+            if ( !d.driver().nativeCode() ) {
+              closeQuietly( loader );
+            }
             continue;
           }
         }
@@ -468,6 +493,9 @@ public final class ConnectorRegistry implements AutoCloseable {
       }
       boolean wasLoaded = c.shim.loaded();
       c.shim.close();
+      if ( c.descriptor.driver().nativeCode() ) {
+        return; // the loader is kept for the next load (NATIVE), with its drivers
+      }
       if ( wasLoaded ) {
         try {
           Class<?> cleanup = Class.forName( DriverCleanup.class.getName(), true, c.loader );
@@ -477,7 +505,33 @@ public final class ConnectorRegistry implements AutoCloseable {
         }
       }
     }
-    closeQuietly( c.loader );
+    if ( !c.descriptor.driver().nativeCode() ) {
+      closeQuietly( c.loader );
+    }
+  }
+
+  /** The key of a native driver's loader: the connector, each jar's SHA-256, the host loader and shared packages. */
+  private static String nativeKey( String id, List<URL> jars, Options options ) throws IOException {
+    java.security.MessageDigest sha;
+    try {
+      sha = java.security.MessageDigest.getInstance( "SHA-256" );
+    } catch ( java.security.NoSuchAlgorithmException e ) {
+      throw new IOException( e );
+    }
+    List<String> sums = new ArrayList<>();
+    for ( URL u : jars ) {
+      try ( InputStream in = u.openStream() ) {
+        sha.reset();
+        byte[] buf = new byte[ 1 << 16 ];
+        for ( int n; ( n = in.read( buf ) ) > 0; ) {
+          sha.update( buf, 0, n );
+        }
+      }
+      sums.add( java.util.HexFormat.of().formatHex( sha.digest() ) );
+    }
+    Collections.sort( sums );
+    return id + "|" + String.join( ",", sums ) + "|" + System.identityHashCode( options.host() ) + "|"
+      + options.sharedPackages();
   }
 
   private static void closeQuietly( ConnectorClassLoader loader ) {
