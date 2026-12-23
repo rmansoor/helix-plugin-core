@@ -64,6 +64,11 @@ class KitPartsTest {
     assertEquals( PortableType.INTEGER, JdbcTypes.portable( Types.SMALLINT, "SMALLINT" ) );
     assertEquals( PortableType.TIMESTAMP_TZ, JdbcTypes.portable( Types.TIMESTAMP_WITH_TIMEZONE, "TIMESTAMPTZ" ) );
     assertEquals( PortableType.JSON, JdbcTypes.portable( Types.OTHER, "jsonb" ) );
+    // drivers that report a zoned timestamp as TIMESTAMP or with a code of their own (CWBA-635, CWBA-637)
+    assertEquals( PortableType.TIMESTAMP_TZ, JdbcTypes.portable( Types.TIMESTAMP, "timestamptz" ) );
+    assertEquals( PortableType.TIMESTAMP_TZ, JdbcTypes.portable( -155, "datetimeoffset" ) );
+    assertEquals( PortableType.TIMESTAMP_TZ, JdbcTypes.portable( Types.TIMESTAMP, "TIMESTAMP WITH TIME ZONE" ) );
+    assertEquals( PortableType.TIMESTAMP, JdbcTypes.portable( Types.TIMESTAMP, "timestamp" ) );
     assertNull( JdbcTypes.portable( Types.OTHER, "geometry" ) );
     assertTrue( JdbcTypes.portable( Types.ARRAY, "ARRAY" ) == null );
   }

@@ -19,8 +19,18 @@ public final class JdbcTypes {
   private JdbcTypes() {
   }
 
-  /** The portable type of a column of {@code sqlType} (from {@code java.sql.Types}) named {@code typeName}. */
+  /** SQL Server's own type code for {@code datetimeoffset} ({@code microsoft.sql.Types.DATETIMEOFFSET}). */
+  static final int MSSQL_DATETIMEOFFSET = -155;
+
+  /**
+   * The portable type of a column of {@code sqlType} (from {@code java.sql.Types}) named {@code typeName}. Several
+   * drivers report a timestamp with a time zone as plain {@code TIMESTAMP} or with a code of their own (PostgreSQL's
+   * {@code timestamptz}, SQL Server's {@code datetimeoffset}); the type name tells.
+   */
   public static PortableType portable( int sqlType, String typeName ) {
+    if ( sqlType == MSSQL_DATETIMEOFFSET || withZone( typeName ) ) {
+      return PortableType.TIMESTAMP_TZ;
+    }
     return switch ( sqlType ) {
       case Types.CHAR, Types.VARCHAR, Types.LONGVARCHAR, Types.NCHAR, Types.NVARCHAR, Types.LONGNVARCHAR, Types.CLOB,
         Types.NCLOB -> PortableType.STRING;
@@ -35,6 +45,15 @@ public final class JdbcTypes {
       default -> typeName != null && typeName.toLowerCase( Locale.ROOT ).startsWith( "json" ) ? PortableType.JSON
         : null;
     };
+  }
+
+  private static boolean withZone( String typeName ) {
+    if ( typeName == null ) {
+      return false;
+    }
+    String t = typeName.toLowerCase( Locale.ROOT ).trim();
+    return t.equals( "timestamptz" ) || t.equals( "datetimeoffset" ) || t.startsWith( "timestamp with time zone" )
+      || t.startsWith( "timestamp with local time zone" );
   }
 
   /** Column {@code i} of the current row as a portable value of {@code type}. */
