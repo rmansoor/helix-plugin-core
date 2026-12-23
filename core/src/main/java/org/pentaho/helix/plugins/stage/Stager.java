@@ -122,6 +122,8 @@ public final class Stager {
       Path actionTmp = layout.pending().resolve( tmp + ".json" );
       try {
         pkg.unpack( part, work );
+        // CWBA-799: the installed files' checksums stay with the plugin, for workers that load its connectors
+        org.pentaho.helix.plugins.pkg.InstalledFiles.write( work, pkg.checksums(), part );
         ObjectNode a = actionJson( action, id, m.version().toString(), user, source );
         a.put( "sha256", pkg.sha256() );
         if ( signedBy != null ) {
