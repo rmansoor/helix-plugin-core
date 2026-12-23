@@ -21,6 +21,43 @@ public final class DriverCleanup {
   }
 
   /**
+   * Drivers that start a thread of their own and offer a static method to stop it: class and method. Without the stop,
+   * the thread keeps the connector's class loader alive.
+   */
+  private static final String[][] THREAD_STOPS = {
+    { "com.mysql.cj.jdbc.AbandonedConnectionCleanupThread", "uncheckedShutdown" },
+  };
+
+  private static void stopKnownThreads( ClassLoader mine ) {
+    boolean stopped = false;
+    for ( String[] stop : THREAD_STOPS ) {
+      try {
+        Class<?> c = Class.forName( stop[ 0 ], false, mine );
+        if ( c.getClassLoader() == mine ) {
+          c.getMethod( stop[ 1 ] ).invoke( null );
+          stopped = true;
+        }
+      } catch ( ReflectiveOperationException | LinkageError | RuntimeException ignored ) {
+        // not this driver, or it can't stop: the loader may then stay in memory
+      }
+    }
+    if ( stopped ) {
+      // the stop only asks: give the driver's threads up to two seconds to end
+      long until = System.nanoTime() + 2_000_000_000L;
+      for ( Thread t : Thread.getAllStackTraces().keySet() ) {
+        if ( t.getContextClassLoader() == mine && t != Thread.currentThread() ) {
+          try {
+            t.join( Math.max( 1, ( until - System.nanoTime() ) / 1_000_000 ) );
+          } catch ( InterruptedException e ) {
+            Thread.currentThread().interrupt();
+            return;
+          }
+        }
+      }
+    }
+  }
+
+  /**
    * Deregisters every driver whose class this copy's loader defined; returns how many. Listing the drivers can itself
    * register one: for each driver another loader registered, DriverManager loads and initialises the class of the same
    * name through this loader to check that it is visible, and many drivers register themselves when they initialise
@@ -28,6 +65,7 @@ public final class DriverCleanup {
    */
   public static int deregisterAll() {
     ClassLoader mine = DriverCleanup.class.getClassLoader();
+    stopKnownThreads( mine );
     int n = 0;
     for ( int pass = 0; pass < 5; pass++ ) {
       int found = 0;

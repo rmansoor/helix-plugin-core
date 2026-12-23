@@ -430,7 +430,12 @@ public abstract class ConnectorConformance {
   @Order( 10 )
   @DisplayName( "2. the connector loads in its own class loader and sees only the SPI" )
   void loadsInItsOwnClassLoader() throws Exception {
-    assertEquals( List.of(), registry.problems(), "the registry left connectors out" );
+    // a package may hold several connectors; those waiting for a driver the customer installs (CWBA-772) aren't errors
+    java.util.Set<String> waiting = new java.util.HashSet<>();
+    registry.waiting().forEach( w -> waiting.add( w.descriptor().id() ) );
+    assertEquals( List.of(), registry.problems().stream()
+      .filter( p -> p.connectorId().equals( connectorId() ) || !waiting.contains( p.connectorId() ) ).toList(),
+      "the registry left connectors out" );
     ClassLoader loader = connector.classLoader();
     Class<?> own;
     if ( descriptor.kind() == Kind.JDBC ) {

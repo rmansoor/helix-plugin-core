@@ -46,7 +46,12 @@ public record ConnectorDescriptor(
 
   /** A JDBC connector: the driver class, the URL it builds and the URL prefixes it may be given. */
   public record Jdbc( String driverClass, String urlTemplate, List<String> urlPrefixes, String kettleType,
-                      String platformDialect, String validationQuery ) {
+                      String platformDialect, String validationQuery, String handshakeTimeoutProperty ) {
+
+    public Jdbc( String driverClass, String urlTemplate, List<String> urlPrefixes, String kettleType,
+                 String platformDialect, String validationQuery ) {
+      this( driverClass, urlTemplate, urlPrefixes, kettleType, platformDialect, validationQuery, null );
+    }
 
     /** Whether {@code url} is one this connector's driver may be given: it starts with one of its prefixes. */
     public boolean accepts( String url ) {

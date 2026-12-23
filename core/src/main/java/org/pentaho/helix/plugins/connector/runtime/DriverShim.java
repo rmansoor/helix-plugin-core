@@ -22,6 +22,8 @@ import java.util.logging.Logger;
 public final class DriverShim implements Driver {
 
   private final String connectorId;
+  private final String handshakeProperty;
+  private final int handshakeMillis;
   private final List<String> urlPrefixes;
   private volatile ClassLoader loader;
   private volatile Supplier<Driver> load;
@@ -29,6 +31,19 @@ public final class DriverShim implements Driver {
   private volatile boolean closed;
 
   DriverShim( String connectorId, List<String> urlPrefixes, ClassLoader loader, Supplier<Driver> load ) {
+    this( connectorId, urlPrefixes, loader, load, null, 0 );
+  }
+
+  /**
+   * {@code handshakeProperty}: the driver's read-timeout property in milliseconds (such as MySQL's
+   * {@code socketTimeout}). A driver with no sign-in timeout of its own would wait for ever on a host that takes the
+   * connection and never answers; the shim sets that property to {@code handshakeMillis} for the sign-in, then puts the
+   * read timeout back with {@link Connection#setNetworkTimeout} (to the value given, or none), so queries aren't cut.
+   */
+  DriverShim( String connectorId, List<String> urlPrefixes, ClassLoader loader, Supplier<Driver> load,
+              String handshakeProperty, int handshakeMillis ) {
+    this.handshakeProperty = handshakeProperty;
+    this.handshakeMillis = handshakeMillis;
     this.connectorId = connectorId;
     this.urlPrefixes = List.copyOf( urlPrefixes );
     this.loader = loader;
@@ -88,7 +103,34 @@ public final class DriverShim implements Driver {
       return null; // the JDBC contract: not our URL
     }
     Driver d = real();
-    return withLoader( () -> d.connect( url, info ) );
+    if ( handshakeProperty == null || handshakeMillis <= 0 ) {
+      return withLoader( () -> d.connect( url, info ) );
+    }
+    Properties p = new Properties();
+    if ( info != null ) {
+      p.putAll( info );
+    }
+    String given = p.getProperty( handshakeProperty );
+    int after = 0;
+    try {
+      after = given == null || given.isBlank() ? 0 : Math.max( 0, Integer.parseInt( given.trim() ) );
+    } catch ( NumberFormatException e ) {
+      after = 0;
+    }
+    p.setProperty( handshakeProperty, Integer.toString( after > 0 ? Math.min( after, handshakeMillis )
+      : handshakeMillis ) );
+    int readTimeout = after;
+    return withLoader( () -> {
+      Connection c = d.connect( url, p );
+      if ( c != null ) {
+        try {
+          c.setNetworkTimeout( Runnable::run, readTimeout );
+        } catch ( SQLException | UnsupportedOperationException e ) {
+          // the driver can't change it: the sign-in timeout stays as the read timeout, which only ever cuts a query short
+        }
+      }
+      return c;
+    } );
   }
 
   @Override
