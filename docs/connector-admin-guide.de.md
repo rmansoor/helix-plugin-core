@@ -147,12 +147,30 @@ Statt hochzuladen, können Sie die JAR auch selbst nach
 `pentaho-solutions/system/connector-drivers/<konnektor-id>/` legen. Dieselbe Prüfung läuft bei jedem Start; eine JAR,
 die durchfällt, wird nicht verwendet.
 
-- Ein Treiber liegt außerhalb des signierten Konnektor-Pakets und übersteht daher ein Update des Konnektors, solange
-  die neue Version ihn noch akzeptiert. Wenn nicht, wartet der Konnektor wieder und nennt den Grund.
-- Ein Treiber lässt sich nur entfernen, solange sein Konnektor nicht geladen ist (ein laufender Konnektor kann ihn
-  verwenden): Plug-in ausschalten, neu starten, dann die Datei entfernen.
-- Solange sein Treiber unvollständig ist, steht der Konnektor als „Wartet auf seinen Treiber“ in der Liste, und sein
-  Verbindungstyp wird nicht angeboten.
+- Ein Treiber liegt außerhalb des signierten Konnektor-Pakets und übersteht daher ein Update des Konnektors und von
+  Helix, solange die neue Version ihn noch akzeptiert. Wenn nicht, wartet der Konnektor wieder und nennt den Grund.
+- **Treiber ersetzen** bereitet einen neuen Build vor; er ersetzt den alten beim nächsten Start, und der alte bleibt für
+  ein **Zurücksetzen** erhalten. **Entfernen** geht auch, während der Konnektor geladen ist; nach dem nächsten Start
+  wartet er wieder.
+- Auf einem Server ohne Konsole: `helix-plugins --server <system> driver list | add | replace | rollback | remove`.
+  Jede Änderung steht in `connector-drivers/.history.log` und im Audit-Log `org.pentaho.helix.audit.connectors`.
+- Solange sein Treiber unvollständig ist, steht der Verbindungstyp als „Treiber erforderlich“ mit dem Download-Link des
+  Herstellers in der Liste und kann für neue Verbindungen nicht gewählt werden; gespeicherte Verbindungen bleiben
+  erhalten und funktionieren wieder, sobald der Treiber installiert ist.
+
+### Auf Tray- und Carte-Workern
+
+Ein Worker bekommt einen vom Kunden installierten Treiber **nur von dem Helix-Server, bei dem er registriert ist**, nie
+aus dem Internet. Öffnet ein Lauf eine Verbindung, deren Konnektor auf dem Worker auf seinen Treiber wartet, fragt der
+Worker mit der Berechtigung (Grant) des Laufs beim Server nach. Der Server gibt den Treiber nur für eine Verbindung,
+die der Grant abdeckt und die für Worker freigegeben ist. Der Worker prüft die SHA-256 und dieselben Punkte wie beim
+Hochladen, legt die Datei in `connector-drivers/<konnektor-id>/` ab (Quelle `server`) und lädt den Konnektor; spätere
+Läufe fragen nicht erneut. Eine von Hand abgelegte JAR wird nie überschrieben: Weicht sie ab, schlägt der Lauf mit
+einer Meldung fehl.
+
+Der Server schreibt für jeden gesendeten Treiber eine Audit-Zeile (`connector driver sent to a worker`). Helix kopiert
+den Treiber nur zwischen den Rechnern des Kunden, der ihn installiert hat. Prüfen Sie, ob die Lizenz des Herstellers die
+Zahl Ihrer Rechner abdeckt.
 
 ## Aktualisieren, ausschalten, entfernen
 

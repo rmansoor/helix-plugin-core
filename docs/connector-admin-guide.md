@@ -134,12 +134,32 @@ Their connectors say "the customer supplies the driver". The server **never down
 Instead of uploading, you can put the jar into `pentaho-solutions/system/connector-drivers/<connector-id>/` yourself.
 The same check runs at every start, and a jar that fails it is not used.
 
-- A driver is kept outside the signed connector package, so it survives an upgrade of the connector as long as the
-  new version still accepts it. If it doesn't, the connector waits again and says why.
-- A driver can be removed only while its connector isn't loaded (a running connector may be using it): turn the
-  plugin off, restart, then remove the file.
-- Until its driver is complete, the connector is listed as "Waiting for its driver" and its connection type isn't
-  offered.
+- A driver is kept outside the signed connector package, so it survives an upgrade of the connector, and of Helix,
+  as long as the new version still accepts it. If it doesn't, the connector waits again and says why.
+- **Replace driver** stages a new build; it takes the place of the old one at the next start, and the old one is kept
+  for one **Roll back**. **Remove** works while the connector is loaded; the connector waits again after the next
+  start.
+- On a server without the console, the same steps are `helix-plugins --server <system> driver list | add | replace |
+  rollback | remove` (see the command-line guide). Every change is recorded in `connector-drivers/.history.log` and in
+  the audit log `org.pentaho.helix.audit.connectors`.
+- Until its driver is complete, the connection type is listed as "Driver needed", with the vendor's download link, and
+  can't be chosen for a new connection; saved connections of it are kept and work again once the driver is installed.
+
+### On Tray and Carte workers
+
+A worker gets a customer-installed driver from **the Helix server it is registered with**, never from the internet.
+When a run opens a connection whose connector waits for its driver on the worker, the worker asks the server, with
+the run's grant, for the driver of that connection's connector. The server gives it only for a connection the run's
+grant covers and that is usable by workers. The worker checks the file's SHA-256 against the one the server named and
+runs the same checks as an upload, keeps it in its `connector-drivers/<connector-id>/` folder (recorded with source
+`server`) and loads the connector; later runs use it without asking again. A jar someone put on a worker by hand is
+never overwritten: if it differs from the server's, the run fails and says so.
+
+The server writes an audit line for each driver it sends (`connector driver sent to a worker`), and the worker's log
+names each driver it fetched.
+
+Helix copies the driver only between the machines of the customer who installed it. Check that the vendor's licence
+covers the number of machines you run the driver on.
 
 ## Upgrade, turn off, remove
 

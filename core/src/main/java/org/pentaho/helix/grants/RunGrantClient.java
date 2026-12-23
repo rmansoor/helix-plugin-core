@@ -3,11 +3,15 @@ package org.pentaho.helix.grants;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -139,6 +143,45 @@ public final class RunGrantClient {
     throws IOException {
     bind();
     return signed( builder, method, uri, bodyHash ).header( GrantSignatures.GRANT_ID_HEADER, grantId );
+  }
+
+  /**
+   * A signed GET of a file under the server (path with its query), written to {@code target}: at most
+   * {@code maxBytes}, else the file is deleted and the call fails. Anything but 200 is {@link Refused}.
+   */
+  public void download( String path, Path target, long maxBytes ) throws IOException {
+    bind();
+    URI uri = server.resolve( path );
+    HttpRequest.Builder b = HttpRequest.newBuilder( uri ).timeout( Duration.ofMinutes( 10 ) ).GET()
+      .header( "Accept", "application/octet-stream" );
+    HttpRequest req = sign( b, "GET", uri, GrantSignatures.bodyHash( new byte[ 0 ] ) ).build();
+    HttpResponse<InputStream> res;
+    try {
+      res = http.send( req, HttpResponse.BodyHandlers.ofInputStream() );
+    } catch ( InterruptedException e ) {
+      Thread.currentThread().interrupt();
+      throw new IOException( "interrupted", e );
+    }
+    try ( InputStream in = res.body() ) {
+      if ( res.statusCode() != 200 ) {
+        byte[] head = in.readNBytes( 64 * 1024 );
+        throw refused( res.statusCode(), parse( new String( head, StandardCharsets.UTF_8 ) ) );
+      }
+      try ( OutputStream out = Files.newOutputStream( target ) ) {
+        byte[] buf = new byte[ 64 * 1024 ];
+        long total = 0;
+        for ( int n; ( n = in.read( buf ) ) > 0; ) {
+          total += n;
+          if ( total > maxBytes ) {
+            throw new IOException( "the file is larger than " + maxBytes + " bytes" );
+          }
+          out.write( buf, 0, n );
+        }
+      } catch ( IOException e ) {
+        Files.deleteIfExists( target );
+        throw e;
+      }
+    }
   }
 
   /** Extends the grant while the run is active; the server decides by how much. */
