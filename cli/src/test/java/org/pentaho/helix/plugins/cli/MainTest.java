@@ -606,4 +606,72 @@ class MainTest {
     assertFalse( Files.exists( kettle.resolve( "steps" ) ) );
     assertTrue( Files.exists( kettle.resolve( "kettle-json-plugin" ) ) );
   }
+
+  // ---- driver (CWBA-772)
+
+  Path customerConnector() throws Exception {
+    Path folder = Files.createDirectories( system.resolve( "connector-vendor/connectors/vendor" ) );
+    Files.writeString( folder.resolve( "connector.json" ), """
+      {"descriptorVersion":1,"id":"vendor","name":"Vendor DB","category":"database","kind":"jdbc",
+       "jdbc":{"driverClass":"com.vendor.Driver","urlTemplate":"jdbc:vendor:{db}","urlPrefixes":["jdbc:vendor:"]},
+       "driver":{"source":"customer","files":["vendordb-*.jar"],"accepted":{"versions":">=2.0.0 <4.0.0"},
+                 "name":"Vendor JDBC","className":"com.vendor.Driver","licence":"Vendor Licence 1.0",
+                 "downloadUrl":"https://vendor.example.com/jdbc"},
+       "properties":[{"name":"db","label":"Database","type":"string"}],
+       "capabilities":["read"]}
+      """ );
+    return folder;
+  }
+
+  Path vendorJar( String name, String version ) throws Exception {
+    Path to = Files.createDirectories( dir.resolve( "downloads" ) ).resolve( name );
+    java.util.jar.Manifest m = new java.util.jar.Manifest();
+    m.getMainAttributes().put( java.util.jar.Attributes.Name.MANIFEST_VERSION, "1.0" );
+    m.getMainAttributes().put( java.util.jar.Attributes.Name.IMPLEMENTATION_VERSION, version );
+    try ( var o = Files.newOutputStream( to ); var j = new java.util.jar.JarOutputStream( o, m ) ) {
+      j.putNextEntry( new java.util.jar.JarEntry( "com/vendor/Driver.class" ) );
+      j.write( new byte[] { 1, 2, 3 } );
+      j.closeEntry();
+    }
+    return to;
+  }
+
+  @Test
+  void driverAddListReplaceAndRemoveOnAServerWithoutTheConsole() throws Exception {
+    customerConnector();
+    JsonNode list = json( "--server", system.toString(), "driver", "list" );
+    assertEquals( "driver needed", list.path( "connectors" ).get( 0 ).path( "state" ).asText() );
+    assertEquals( "Vendor JDBC", list.path( "connectors" ).get( 0 ).path( "driver" ).asText() );
+
+    assertEquals( Main.RESTART_NEEDED, run( "--server", system.toString(), "driver", "add", "vendor",
+      vendorJar( "vendordb-2.4.jar", "2.4.0" ).toString() ) );
+    assertTrue( stdout.contains( "Added vendordb-2.4.jar for vendor (version 2.4.0)" ), stdout );
+    Path folder = system.resolve( "connector-drivers/vendor" );
+    assertTrue( Files.exists( folder.resolve( "vendordb-2.4.jar" ) ) );
+
+    list = json( "--server", system.toString(), "driver", "list" );
+    JsonNode c = list.path( "connectors" ).get( 0 );
+    assertEquals( "ready", c.path( "state" ).asText() );
+    assertEquals( "os:" + System.getProperty( "user.name" ), c.path( "files" ).get( 0 ).path( "installedBy" ).asText() );
+    assertEquals( "Vendor Licence 1.0", c.path( "files" ).get( 0 ).path( "licence" ).asText() );
+    assertEquals( "cli", c.path( "files" ).get( 0 ).path( "source" ).asText() );
+
+    assertEquals( Main.SIGNATURE, run( "--server", system.toString(), "driver", "add", "vendor",
+      vendorJar( "vendordb-1.9.jar", "1.9" ).toString() ) );
+    assertTrue( stderr.contains( "version 1.9 is not one the connector accepts" ), stderr );
+
+    assertEquals( Main.RESTART_NEEDED, run( "--server", system.toString(), "driver", "replace", "vendor",
+      vendorJar( "vendordb-3.0.jar", "3.0.0" ).toString() ) );
+    assertTrue( Files.exists( folder.resolve( ".staged/vendordb-3.0.jar" ) ) );
+    assertEquals( Main.RESTART_NEEDED, run( "--server", system.toString(), "driver", "remove", "vendor",
+      "vendordb-2.4.jar" ) );
+    assertTrue( Files.notExists( folder.resolve( "vendordb-2.4.jar" ) ) );
+    String history = Files.readString( system.resolve( "connector-drivers/.history.log" ) );
+    assertTrue( history.contains( "connector driver added: connector=vendor file=vendordb-2.4.jar" ), history );
+    assertTrue( history.contains( "connector driver refused: connector=vendor file=vendordb-1.9.jar" ), history );
+    assertTrue( history.contains( "connector driver staged: connector=vendor file=vendordb-3.0.jar" ), history );
+    assertTrue( history.contains( "connector driver removed: connector=vendor file=vendordb-2.4.jar" ), history );
+    assertEquals( Main.ERROR, run( "--server", system.toString(), "driver", "add", "nothing",
+      vendorJar( "vendordb-2.5.jar", "2.5.0" ).toString() ) );
+  }
 }

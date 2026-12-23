@@ -62,15 +62,22 @@ public record ConnectorDescriptor(
    * they match {@code acceptedVersions} and/or {@code acceptedSha256}; {@code downloadUrl} is shown, never fetched.
    * {@code nativeCode}: the driver loads a native library that holds on to its classes (JNI global references), so its
    * class loader can never be unloaded; the registry keeps one such loader per connector and set of jars, and reuses
-   * it when the connector loads again.
+   * it when the connector loads again. For a customer driver (CWBA-772), {@code name}, {@code licence} and
+   * {@code licenceUrl} are shown to the administrator, and {@code className} must be in the supplied jars.
    */
   public record Driver( Source source, List<String> files, VersionRange acceptedVersions, List<String> acceptedSha256,
-                        String downloadUrl, boolean nativeCode ) {
+                        String downloadUrl, boolean nativeCode, String name, String className, String licence,
+                        String licenceUrl ) {
     public static final Driver BUNDLED = new Driver( Source.BUNDLED, List.of(), null, List.of(), null, false );
 
     public Driver( Source source, List<String> files, VersionRange acceptedVersions, List<String> acceptedSha256,
                    String downloadUrl ) {
       this( source, files, acceptedVersions, acceptedSha256, downloadUrl, false );
+    }
+
+    public Driver( Source source, List<String> files, VersionRange acceptedVersions, List<String> acceptedSha256,
+                   String downloadUrl, boolean nativeCode ) {
+      this( source, files, acceptedVersions, acceptedSha256, downloadUrl, nativeCode, null, null, null, null );
     }
 
     public enum Source { BUNDLED, CUSTOMER }

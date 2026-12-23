@@ -55,6 +55,11 @@ The package under test is the system property `helix.connector.hpk`, which the w
 built. A test may override `pluginPackage()` to build one itself when the property isn't set, as the sample does, so
 a plain `mvn verify` runs the kit too.
 
+A connector whose driver the customer installs (CWBA-772) gets the driver for the test run from the system property
+`helix.connector.drivers`: jar paths separated by the path separator, copied into the test server's
+`connector-drivers/<connector-id>/` for each connector of the package whose `driver.files` they match. The test build
+downloads such a driver with its checksum pinned. It is never put in the package or the repository.
+
 ## 2. What the kit checks
 
 Numbers refer to the connector design, section 9.

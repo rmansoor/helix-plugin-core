@@ -146,9 +146,10 @@ commercial product.
   `sbom.json`.
 - **Everything else is customer-supplied:** set `"driver": { "source": "customer", ... }` with the file names the
   customer supplies (`*` matches letters, digits, `.`, `_` and `-`), the accepted builds (`versions`, a range of up to
-  four numbers, and/or `sha256` checksums) and the vendor's `downloadUrl`. The administrator uploads the jar; the
-  server checks it against your list before it loads, and never downloads it. Keep the accepted range to the builds you
-  have tested.
+  four numbers, and/or `sha256` checksums) and the vendor's `downloadUrl`. Also give the driver's `name`, its `className` (the server checks it is in the
+  jar) and its `licence` and `licenceUrl` as the vendor publishes them, for the administrator. The administrator uploads
+  the jar, or adds it with `helix-plugins driver add`; the server checks it against your list before it loads, and
+  never downloads it. Keep the accepted range to the builds you have tested.
 - Which drivers are bundled and which are customer-supplied is decided per driver, with the open licence questions
   in the design. Until a driver's question is answered, treat it as customer-supplied.
 

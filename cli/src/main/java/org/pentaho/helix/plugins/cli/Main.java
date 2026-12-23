@@ -80,6 +80,11 @@ public final class Main {
     "  apply                       apply waiting changes now; only while nothing runs from the installation",
     "  apply <plugins.yaml>        pdi-plugins: match a wanted-state file now (stage and apply), for a PDI or",
     "                              Carte start-up script; packages get the same checks as any install",
+    "  driver list                 connectors whose driver you install: state, installed files, who and when",
+    "  driver add <id> <file.jar>  check and add a driver you downloaded from its vendor (next start)",
+    "  driver replace <id> <jar>   stage a newer driver; the old one is kept for one rollback (next start)",
+    "  driver rollback <id>        stage the driver the last replace took out (next start)",
+    "  driver remove <id> <file>   take a driver file out (next start); connections are kept",
     "",
     "options: --json  --yes (no questions)  --kettle-line <9.4|10.1|11.1> (pdi-plugins)",
     "online:  the token is in --token-file (yours only, like an ssh key) or HELIX_PLUGINS_TOKEN; plain HTTP only",
@@ -252,6 +257,13 @@ public final class Main {
         case "rollback" -> rollback( inst, r, a );
         case "cancel" -> cancel( inst, r, id( a ) );
         case "apply" -> a.words.size() > 1 ? applyWanted( inst, r, Path.of( a.words.get( 1 ) ) ) : apply( inst, r );
+        case "driver" -> {
+          if ( inst.isPdi() ) {
+            throw new IllegalArgumentException( "driver is for a Helix server (--server); on a PDI or Carte machine, "
+              + "put the jar in the connector-drivers folder" );
+          }
+          yield new Drivers( inst.layout.base(), clock, who() ).run( a.words, r );
+        }
         default -> throw new IllegalArgumentException( "unknown command " + command );
       };
     } catch ( PackageRefusedException e ) {

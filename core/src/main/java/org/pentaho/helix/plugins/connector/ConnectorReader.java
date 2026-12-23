@@ -53,6 +53,7 @@ public final class ConnectorReader {
   static final Pattern DRIVER_FILE = Pattern.compile( "^[A-Za-z0-9*][A-Za-z0-9.*_-]{0,127}$" );
   static final Pattern SHA256 = Pattern.compile( "^[0-9a-f]{64}$" );
   static final Pattern HTTPS = Pattern.compile( "^https://[^\\s]+$" );
+  static final Pattern JAVA_CLASS = Pattern.compile( "^[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*){1,30}$" );
   static final Pattern PLACEHOLDER = Pattern.compile( "\\{([^{}]*)\\}" );
   static final Set<String> AUTH_IDS = Set.of( "none", "password", "key-pair", "oauth-client-credentials", "oauth-user",
     "iam", "cloud-identity", "token", "kerberos" );
@@ -301,7 +302,8 @@ public final class ConnectorReader {
   }
 
   private static Driver driver( JsonCheck c, JsonNode d ) {
-    c.only( d, "driver.", "source", "files", "accepted", "downloadUrl", "nativeCode" );
+    c.only( d, "driver.", "source", "files", "accepted", "downloadUrl", "nativeCode", "name", "className", "licence",
+      "licenceUrl" );
     String source = c.text( d, "source", null, true );
     Driver.Source src = null;
     if ( "bundled".equals( source ) ) {
@@ -337,7 +339,14 @@ public final class ConnectorReader {
       c.fail( "a customer-supplied driver needs driver.files and driver.accepted, so only known builds load" );
     }
     boolean nativeCode = bool( c, d, "nativeCode", "driver" );
-    return new Driver( src, files, versions, sha, url, nativeCode );
+    String name = c.text( d, "name", 1, 100, false );
+    String className = c.text( d, "className", JAVA_CLASS, false );
+    String licence = c.text( d, "licence", 1, 200, false );
+    String licenceUrl = c.text( d, "licenceUrl", HTTPS, false );
+    if ( licenceUrl != null && licenceUrl.length() > 500 ) {
+      c.fail( "driver.licenceUrl must be at most 500 characters long" );
+    }
+    return new Driver( src, files, versions, sha, url, nativeCode, name, className, licence, licenceUrl );
   }
 
   private static void checkTemplate( JsonCheck c, String template, Map<String, Property> byName ) {

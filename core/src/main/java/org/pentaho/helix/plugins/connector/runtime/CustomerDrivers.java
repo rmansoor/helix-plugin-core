@@ -40,6 +40,13 @@ public final class CustomerDrivers {
   private static final Pattern VERSION = Pattern.compile( "^\\s*v?(\\d+(?:\\.\\d+){0,3})" );
   private static final Attributes.Name BUNDLE_VERSION = new Attributes.Name( "Bundle-Version" );
 
+  /**
+   * Packages the platform provides: a driver jar that carries classes of one of them is refused (CWBA-772), so a
+   * supplied jar can't stand in for the platform's own classes.
+   */
+  public static final List<String> PLATFORM_PACKAGES = List.of( "java/", "javax/", "jakarta/", "org/pentaho/",
+    "org/springframework/", "org/slf4j/", "org/apache/logging/" );
+
   private CustomerDrivers() {
   }
 
@@ -108,8 +115,14 @@ public final class CustomerDrivers {
       }
       String sha = sha256( jar );
       String version;
-      try ( JarFile j = new JarFile( jar.toFile(), false ) ) {
+      try ( JarFile j = new JarFile( jar.toFile(), true ) ) {
         version = version( j.getManifest() );
+        String content = content( j, driver.files().size() == 1 ? driver.className() : null );
+        if ( content != null ) {
+          return new Refused( fileName, content );
+        }
+      } catch ( SecurityException e ) {
+        return new Refused( fileName, "the jar's signature doesn't match its contents" );
       } catch ( IOException e ) {
         return new Refused( fileName, "not a jar file" );
       }
@@ -131,6 +144,41 @@ public final class CustomerDrivers {
     } catch ( IOException e ) {
       return new Refused( fileName, "can't be read" );
     }
+  }
+
+  /**
+   * Reads every entry of {@code j} (a signed jar's signatures are checked while its entries are read): why the jar is
+   * refused, or null. {@code className}, when given, must be one of its classes.
+   */
+  static String content( JarFile j, String className ) throws IOException {
+    String want = className == null ? null : className.replace( '.', '/' ) + ".class";
+    boolean found = false;
+    byte[] buf = new byte[ 64 * 1024 ];
+    for ( java.util.Enumeration<java.util.jar.JarEntry> e = j.entries(); e.hasMoreElements(); ) {
+      java.util.jar.JarEntry entry = e.nextElement();
+      String name = entry.getName();
+      if ( name.startsWith( "META-INF/versions/" ) ) {
+        int at = name.indexOf( '/', "META-INF/versions/".length() );
+        name = at < 0 ? name : name.substring( at + 1 );
+      }
+      if ( name.endsWith( ".class" ) ) {
+        for ( String p : PLATFORM_PACKAGES ) {
+          if ( name.startsWith( p ) ) {
+            return "the jar carries classes of " + p.substring( 0, p.length() - 1 ).replace( '/', '.' )
+              + ", which Helix provides";
+          }
+        }
+      }
+      found |= name.equals( want );
+      if ( !entry.isDirectory() ) {
+        try ( InputStream in = j.getInputStream( entry ) ) {
+          while ( in.read( buf ) > 0 ) {
+            // reading the entry makes JarFile check it against the jar's signature, when it has one
+          }
+        }
+      }
+    }
+    return want == null || found ? null : "the jar has no " + className;
   }
 
   /** Checks every jar in the connector's drivers folder. */
@@ -156,6 +204,16 @@ public final class CustomerDrivers {
         refused.add( (Refused) v );
       }
     }
+    if ( dir != null ) {
+      // jars put in the folder by hand that failed the checks were moved aside at start-up, with their reason
+      Path aside = dir.resolve( DriverStore.REFUSED );
+      for ( String name : DriverStore.jarNames( aside ) ) {
+        Path why = aside.resolve( name + ".reason.txt" );
+        String reason = Files.isRegularFile( why, LinkOption.NOFOLLOW_LINKS )
+          ? Files.readString( why ).strip() : "refused";
+        refused.add( new Refused( name, reason ) );
+      }
+    }
     List<String> missing = new ArrayList<>();
     for ( String pattern : driver.files() ) {
       Pattern g = glob( pattern );
@@ -163,7 +221,23 @@ public final class CustomerDrivers {
         missing.add( pattern );
       }
     }
+    if ( missing.isEmpty() && driver.className() != null && driver.files().size() > 1 && !hasClass( jars,
+      driver.className() ) ) {
+      missing.add( driver.className() );
+    }
     return new Found( List.copyOf( accepted ), List.copyOf( refused ), List.copyOf( missing ), List.copyOf( jars ) );
+  }
+
+  private static boolean hasClass( List<Path> jars, String className ) throws IOException {
+    String want = className.replace( '.', '/' ) + ".class";
+    for ( Path p : jars ) {
+      try ( JarFile j = new JarFile( p.toFile(), false ) ) {
+        if ( j.getEntry( want ) != null ) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /** The SHA-256 of a file, in lower-case hex. */
