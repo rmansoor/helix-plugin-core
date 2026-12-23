@@ -37,6 +37,28 @@ holds. A PDI installation puts the thin jar and helix-plugin-core in `data-integ
 
 `install <id>@<version>` needs the catalog and is refused offline.
 
+### Customer-installed drivers (CWBA-772)
+
+For connectors whose driver the customer installs (GPL, LGPL or vendor-licensed drivers), on a server, offline or
+without the console. Each command runs the same checks as the console's upload: an expected file name, an accepted
+build (version range or checksum), the driver class present, no classes of packages Helix provides (`java`, `javax`,
+`jakarta`, `org.pentaho`, `org.springframework`, `org.slf4j`, `org.apache.logging`), a signed jar's signature intact,
+and at most 256 MB. The jar is only read; none of its code runs. Changes take effect at the next start.
+
+| Command | What | Exit code |
+|---|---|---|
+| `driver list` | each connector that needs a driver from you: ready or "driver needed", the files with version, licence, who installed them, when and how; what is staged; what it needs and where to get it | 0 |
+| `driver add <connector-id> <file.jar>` | checks the jar and copies it into `connector-drivers/<connector-id>/` | 3; 5 when a check fails; 1 when a file of that name is there |
+| `driver replace <connector-id> <file.jar>` | checks the jar and stages it; at the next start it takes the place of the file it matches, which is kept for one roll back | 3, 5 |
+| `driver rollback <connector-id>` | stages the files the last replacement took out | 3, or 2 when there is none |
+| `driver remove <connector-id> <file>` | takes the file out; from the next start the connector's connections show "Driver needed" and are kept | 3, or 2 when it isn't there |
+
+Every change, refusals included, is appended to `connector-drivers/.history.log` with the operating-system user. The
+folder `connector-drivers/<connector-id>/` also holds the install record (`.installed.json`), a staged replacement
+(`.staged/`), the files kept for a roll back (`.previous/`) and jars put there by hand that failed the checks
+(`.refused/`, each with `<file>.reason.txt`). Copying a jar into the folder by hand still works: the server checks it at
+the next start, records it as installed by "file system", or moves it to `.refused/`.
+
 On a server, a package's `server/` part goes into `pentaho-solutions/system/` and its `pdi/` part into the server's
 Kettle plugins folder, `pentaho-solutions/system/kettle/plugins/`, the same two places the server uses (CWBA-589,
 CWBA-710). Every command covers both: `install` and `upgrade` stage each part the package has and take the first back if

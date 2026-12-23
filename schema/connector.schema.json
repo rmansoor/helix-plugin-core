@@ -101,6 +101,29 @@
           "pattern": "^https://[^\\s]+$",
           "maxLength": 500
         },
+        "name": {
+          "description": "The driver's name, shown to the administrator (customer drivers).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "className": {
+          "description": "The driver class that must be in the supplied jars (customer drivers).",
+          "type": "string",
+          "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*){1,30}$"
+        },
+        "licence": {
+          "description": "The driver's licence as its vendor publishes it, shown to the administrator; never used to decide anything.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "licenceUrl": {
+          "description": "The vendor's licence page, shown to the administrator. Never fetched by the server.",
+          "type": "string",
+          "pattern": "^https://[^\\s]+$",
+          "maxLength": 500
+        },
         "nativeCode": {
           "description": "The driver loads a native library that holds its classes for good (JNI global references), so it can't be unloaded: the server keeps one copy per connector and set of jars, and reuses it when the connector loads again.",
           "type": "boolean"

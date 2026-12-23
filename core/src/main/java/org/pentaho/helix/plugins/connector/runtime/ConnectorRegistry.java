@@ -178,6 +178,7 @@ public final class ConnectorRegistry implements AutoCloseable {
   private final boolean registered;
   private final Options options;
   private final Path driversFolder;
+  private volatile List<DriverStore.Change> driverChanges = List.of();
   private volatile boolean closed;
 
   private ConnectorRegistry( Read read, Path driversFolder, Options options ) {
@@ -212,7 +213,31 @@ public final class ConnectorRegistry implements AutoCloseable {
       }
     }
     Collections.sort( plugins );
-    return loadPlugins( plugins, systemFolder.resolve( CustomerDrivers.FOLDER ), options );
+    Path drivers = systemFolder.resolve( CustomerDrivers.FOLDER );
+    List<DriverStore.Change> changes = new ArrayList<>();
+    if ( Files.isDirectory( drivers, LinkOption.NOFOLLOW_LINKS ) ) {
+      // staged driver replacements take effect, and hand-placed jars are checked and recorded (CWBA-772)
+      DriverStore store = new DriverStore( drivers, java.time.Clock.systemUTC() );
+      for ( ConnectorDescriptor d : DriverStore.customerConnectors( systemFolder ) ) {
+        try {
+          changes.addAll( store.startUp( d ) );
+        } catch ( IOException | IllegalArgumentException e ) {
+          changes.add( new DriverStore.Change( d.id(), "-", null, null, "not applied", "reason=\"" + e.getMessage()
+            + "\"" ) );
+        }
+      }
+    }
+    ConnectorRegistry r = loadPlugins( plugins, drivers, options );
+    r.driverChanges = List.copyOf( changes );
+    return r;
+  }
+
+  /**
+   * What happened to customer-installed drivers while the connectors loaded: replacements applied, hand-placed jars
+   * recorded or refused. The server writes them to its audit log.
+   */
+  public List<DriverStore.Change> driverChanges() {
+    return driverChanges;
   }
 
   /**

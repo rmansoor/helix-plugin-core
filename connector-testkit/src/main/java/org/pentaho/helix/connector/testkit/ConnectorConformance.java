@@ -89,6 +89,9 @@ import org.pentaho.helix.plugins.sign.TrustedKeys;
 public abstract class ConnectorConformance {
 
   /** The system property naming the package under test. */
+  /** The system property with the customer-installed driver jars for the test run (CWBA-772). */
+  public static final String DRIVERS = "helix.connector.drivers";
+
   public static final String HPK = "helix.connector.hpk";
   /** The system property naming a trusted keys file; when set, the package must be signed by one of its keys. */
   public static final String TRUSTED_KEYS = "helix.connector.trustedKeys";
@@ -164,11 +167,49 @@ public abstract class ConnectorConformance {
     try ( PluginPackage pkg = PluginPackage.open( hpk ) ) {
       pkg.unpack( PluginPackage.SERVER, work.resolve( "system" ).resolve( pkg.manifest().id() ) );
     }
+    supplyDrivers( work.resolve( "system" ) );
     load();
     Map<String, String> s = settings( endpoint() );
     for ( String name : secretNames() ) {
       if ( s.get( name ) != null ) {
         secrets.add( s.get( name ) );
+      }
+    }
+  }
+
+  /**
+   * The driver jars to supply to connectors whose driver the customer installs (CWBA-772): by default the system
+   * property {@value #DRIVERS}, a list of jar paths separated by the path separator. Never put such a jar in the
+   * package or the repository; the test build fetches it (checksum pinned) for the test run only.
+   */
+  protected List<Path> customerDrivers() {
+    String v = System.getProperty( DRIVERS );
+    List<Path> out = new ArrayList<>();
+    if ( v != null ) {
+      for ( String p : v.split( java.io.File.pathSeparator ) ) {
+        if ( !p.isBlank() ) {
+          out.add( Path.of( p.trim() ) );
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Puts the supplied driver jars where the server keeps them, for each customer-driver connector they fit. */
+  private void supplyDrivers( Path system ) throws IOException {
+    List<Path> jars = customerDrivers();
+    if ( jars.isEmpty() ) {
+      return;
+    }
+    Path root = system.resolve( org.pentaho.helix.plugins.connector.runtime.CustomerDrivers.FOLDER );
+    for ( ConnectorDescriptor d : org.pentaho.helix.plugins.connector.runtime.DriverStore.customerConnectors( system ) ) {
+      for ( Path jar : jars ) {
+        String name = jar.getFileName().toString();
+        if ( org.pentaho.helix.plugins.connector.runtime.CustomerDrivers.expected( d.driver(), name ) ) {
+          Path dir = Files.createDirectories(
+            org.pentaho.helix.plugins.connector.runtime.CustomerDrivers.folder( root, d.id() ) );
+          Files.copy( jar, dir.resolve( name ), java.nio.file.StandardCopyOption.REPLACE_EXISTING );
+        }
       }
     }
   }
