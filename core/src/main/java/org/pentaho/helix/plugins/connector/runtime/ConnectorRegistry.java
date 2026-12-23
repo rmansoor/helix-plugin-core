@@ -572,7 +572,7 @@ public final class ConnectorRegistry implements AutoCloseable {
         }
       }
       boolean wasLoaded = c.shim.loaded();
-      c.shim.close();
+      c.shim.close( !c.descriptor.driver().nativeCode() );
       if ( c.descriptor.driver().nativeCode() ) {
         return; // the loader is kept for the next load (NATIVE), with its drivers
       }

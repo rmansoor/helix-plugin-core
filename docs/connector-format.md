@@ -80,7 +80,8 @@ connector package bundles a driver.
   prefixes, loads the real driver on first use and runs each call with the connector's loader as the thread's context
   class loader. Callers use `connector(id).connect(url, properties)` (or `DriverManager` with a URL); no
   `Class.forName`, no driver in `WEB-INF/lib`.
-- `close()` unloads everything: the shims leave `DriverManager`, drivers that registered themselves are deregistered
+- `close()` unloads everything: the shims leave `DriverManager`, a driver that is `AutoCloseable` is closed (except a
+  `nativeCode` one), drivers that registered themselves are deregistered
   from inside their own loader (`DriverCleanup`), and the loaders are closed. A test checks that the loader can then be
   garbage-collected.
 
