@@ -182,6 +182,8 @@ public final class ConnectorRegistry implements AutoCloseable {
   private volatile boolean closed;
 
   private ConnectorRegistry( Read read, Path driversFolder, Options options ) {
+    // CWBA-791: connectors send tokens and keys over HTTP clients whose loggers write headers below INFO
+    org.pentaho.helix.connector.spi.HttpHeaderLogs.hold();
     this.connectors = Collections.synchronizedMap( new LinkedHashMap<>( read.loaded() ) );
     this.problems = new CopyOnWriteArrayList<>( read.problems() );
     this.waiting = new CopyOnWriteArrayList<>( read.waiting() );
