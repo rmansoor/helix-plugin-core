@@ -11,7 +11,7 @@
   <parent>
     <groupId>org.pentaho.helix</groupId>
     <artifactId>helix-plugin-core-parent</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.1.0</version>
     <relativePath>../pom.xml</relativePath>
   </parent>
   <artifactId>connector-testkit</artifactId>
