@@ -100,6 +100,10 @@
           "type": "string",
           "pattern": "^https://[^\\s]+$",
           "maxLength": 500
+        },
+        "nativeCode": {
+          "description": "The driver loads a native library that holds its classes for good (JNI global references), so it can't be unloaded: the server keeps one copy per connector and set of jars, and reuses it when the connector loads again.",
+          "type": "boolean"
         }
       }
     },

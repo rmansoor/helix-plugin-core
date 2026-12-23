@@ -301,7 +301,7 @@ public final class ConnectorReader {
   }
 
   private static Driver driver( JsonCheck c, JsonNode d ) {
-    c.only( d, "driver.", "source", "files", "accepted", "downloadUrl" );
+    c.only( d, "driver.", "source", "files", "accepted", "downloadUrl", "nativeCode" );
     String source = c.text( d, "source", null, true );
     Driver.Source src = null;
     if ( "bundled".equals( source ) ) {
@@ -336,7 +336,8 @@ public final class ConnectorReader {
     if ( src == Driver.Source.CUSTOMER && ( files.isEmpty() || a == null ) ) {
       c.fail( "a customer-supplied driver needs driver.files and driver.accepted, so only known builds load" );
     }
-    return new Driver( src, files, versions, sha, url );
+    boolean nativeCode = bool( c, d, "nativeCode", "driver" );
+    return new Driver( src, files, versions, sha, url, nativeCode );
   }
 
   private static void checkTemplate( JsonCheck c, String template, Map<String, Property> byName ) {

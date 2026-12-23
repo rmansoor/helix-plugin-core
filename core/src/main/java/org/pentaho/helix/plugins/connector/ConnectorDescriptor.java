@@ -60,10 +60,18 @@ public record ConnectorDescriptor(
   /**
    * Where the connector's jars come from. {@code customer}: the customer supplies {@code files}, which load only when
    * they match {@code acceptedVersions} and/or {@code acceptedSha256}; {@code downloadUrl} is shown, never fetched.
+   * {@code nativeCode}: the driver loads a native library that holds on to its classes (JNI global references), so its
+   * class loader can never be unloaded; the registry keeps one such loader per connector and set of jars, and reuses
+   * it when the connector loads again.
    */
   public record Driver( Source source, List<String> files, VersionRange acceptedVersions, List<String> acceptedSha256,
-                        String downloadUrl ) {
-    public static final Driver BUNDLED = new Driver( Source.BUNDLED, List.of(), null, List.of(), null );
+                        String downloadUrl, boolean nativeCode ) {
+    public static final Driver BUNDLED = new Driver( Source.BUNDLED, List.of(), null, List.of(), null, false );
+
+    public Driver( Source source, List<String> files, VersionRange acceptedVersions, List<String> acceptedSha256,
+                   String downloadUrl ) {
+      this( source, files, acceptedVersions, acceptedSha256, downloadUrl, false );
+    }
 
     public enum Source { BUNDLED, CUSTOMER }
   }

@@ -135,10 +135,14 @@ public abstract class ConnectorConformance {
     return Path.of( p );
   }
 
-  /** The setting the bad-password check changes: {@code password} for JDBC, else the first secret property. */
+  /**
+   * The setting the bad-password check changes: {@code password} for JDBC when the connector has it, else the first
+   * secret property.
+   */
   protected String passwordProperty() {
     if ( descriptor.kind() == Kind.JDBC ) {
-      return "password";
+      // a JDBC connector without a password (an in-process database, a file) has nothing to get wrong
+      return descriptor.properties().stream().anyMatch( p -> p.name().equals( "password" ) ) ? "password" : null;
     }
     return descriptor.secretProperties().isEmpty() ? null : descriptor.secretProperties().get( 0 );
   }
@@ -597,6 +601,18 @@ public abstract class ConnectorConformance {
   @DisplayName( "8. the connector unloads without leaving its class loader behind, and loads again" )
   void unloadsAndReloads() throws Exception {
     closeSources();
+    if ( descriptor.driver().nativeCode() ) {
+      // a driver with native code can't be unloaded (driver.nativeCode): the registry keeps its loader and reuses it,
+      // so loading again must not make another copy
+      ClassLoader before = connector.classLoader();
+      connector = null;
+      registry.close();
+      registry = null;
+      load();
+      assertSame( before, connector.classLoader(), "loading again made a second copy of a native driver" );
+      source().test();
+      return;
+    }
     WeakReference<ClassLoader> ref = new WeakReference<>( connector.classLoader() );
     connector = null;
     registry.close();
