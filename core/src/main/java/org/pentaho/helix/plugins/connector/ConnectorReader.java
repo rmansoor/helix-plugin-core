@@ -136,7 +136,7 @@ public final class ConnectorReader {
     JsonNode j = c.object( root, "jdbc" );
     if ( j != null ) {
       c.only( j, "jdbc.", "driverClass", "urlTemplate", "urlPrefixes", "kettleType", "platformDialect",
-        "validationQuery" );
+        "validationQuery", "handshakeTimeoutProperty" );
       String driverClass = c.text( j, "driverClass", CLASS_NAME, true );
       String template = c.text( j, "urlTemplate", URL_TEMPLATE, true );
       if ( template != null && template.length() > 1000 ) {
@@ -149,13 +149,14 @@ public final class ConnectorReader {
       String kettleType = c.text( j, "kettleType", TYPE_ID, false );
       String platformDialect = c.text( j, "platformDialect", TYPE_ID, false );
       String validationQuery = c.text( j, "validationQuery", 1, 200, false );
+      String handshake = c.text( j, "handshakeTimeoutProperty", PROPERTY_NAME, false );
       if ( template != null ) {
         if ( !prefixes.isEmpty() && prefixes.stream().noneMatch( template::startsWith ) ) {
           c.fail( "jdbc.urlTemplate must start with one of jdbc.urlPrefixes" );
         }
         checkTemplate( c, template, byName );
       }
-      jdbc = new Jdbc( driverClass, template, prefixes, kettleType, platformDialect, validationQuery );
+      jdbc = new Jdbc( driverClass, template, prefixes, kettleType, platformDialect, validationQuery, handshake );
     }
     Native nativeImpl = null;
     JsonNode nat = c.object( root, "native" );

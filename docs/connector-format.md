@@ -48,6 +48,7 @@ doesn't name, and, on top:
 | `jdbc.urlPrefixes` | Prefixes, each ending with `:`, of the URLs this connector accepts. The driver is only ever given such URLs, and report rules (CWBA-298) use them. |
 | `jdbc.kettleType`, `jdbc.platformDialect` | The Kettle database type and platform dialect it reuses for SQL generation, or `GENERIC`. |
 | `jdbc.validationQuery` | For pools and Test connection. |
+| `jdbc.handshakeTimeoutProperty` | For a driver with no sign-in timeout of its own (MySQL Connector/J: `socketTimeout`): its read-timeout property, in milliseconds. The server sets it to `limits.connectTimeoutSeconds` while signing in, so a host that takes the connection and never answers fails in time, then puts the read timeout back (to the setting's value, or none). |
 | `native.factoryClass` | The class that implements the connector SPI (CWBA-626). |
 | `driver.source` | `bundled` (the default: the jars are in `lib/`) or `customer`. |
 | `driver.files`, `driver.accepted`, `driver.downloadUrl` | For `customer`: the file names the customer supplies (`*` for any characters), which builds load (`versions`, a version range of up to four numbers, and/or `sha256` checksums), and the vendor's page, shown to the administrator. **The server never downloads a driver.** |

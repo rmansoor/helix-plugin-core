@@ -233,6 +233,22 @@ public final class ConnectorRegistry implements AutoCloseable {
   }
 
   /**
+   * System properties that let a driver's class loader be unloaded, set unless the administrator set them. MySQL
+   * Connector/J's abandoned-connection cleanup keeps an executor whose JDK cleaner holds the driver's loader for good
+   * (Oracle recommends turning it off in application servers); connections are closed by the pools and connectors.
+   */
+  static final Map<String, String> DRIVER_SYSTEM_PROPERTIES = Map.of(
+    "com.mysql.cj.disableAbandonedConnectionCleanup", "true" );
+
+  static void driverSystemProperties() {
+    try {
+      DRIVER_SYSTEM_PROPERTIES.forEach( ( k, v ) -> System.getProperties().putIfAbsent( k, v ) );
+    } catch ( SecurityException ignored ) {
+      // the server's policy refuses it: such a driver then stays in memory after unloading
+    }
+  }
+
+  /**
    * What happened to customer-installed drivers while the connectors loaded: replacements applied, hand-placed jars
    * recorded or refused. The server writes them to its audit log.
    */
@@ -254,6 +270,7 @@ public final class ConnectorRegistry implements AutoCloseable {
    */
   public static ConnectorRegistry loadPlugins( List<Path> pluginFolders, Path driversFolder, Options options )
     throws IOException {
+    driverSystemProperties();
     return new ConnectorRegistry( read( pluginFolders, driversFolder, options, Map.of() ), driversFolder, options );
   }
 
@@ -384,7 +401,9 @@ public final class ConnectorRegistry implements AutoCloseable {
       DriverShim shim = null;
       if ( d.kind() == ConnectorDescriptor.Kind.JDBC ) {
         String driverClass = d.jdbc().driverClass();
-        shim = new DriverShim( d.id(), d.jdbc().urlPrefixes(), loader, () -> newDriver( loader, driverClass ) );
+        Integer connectSeconds = d.limits() == null ? null : d.limits().connectTimeoutSeconds();
+        shim = new DriverShim( d.id(), d.jdbc().urlPrefixes(), loader, () -> newDriver( loader, driverClass ),
+          d.jdbc().handshakeTimeoutProperty(), connectSeconds == null ? 30_000 : connectSeconds * 1000 );
         if ( options.registerWithDriverManager() ) {
           try {
             DriverManager.registerDriver( shim );

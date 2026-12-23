@@ -54,6 +54,11 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9/_-]{0,63}$"
         },
+        "handshakeTimeoutProperty": {
+          "description": "The driver's read-timeout property, in milliseconds (MySQL: socketTimeout), for a driver without a sign-in timeout of its own: set to limits.connectTimeoutSeconds while signing in, then put back.",
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+        },
         "validationQuery": { "type": "string", "minLength": 1, "maxLength": 200 }
       }
     },
