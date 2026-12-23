@@ -24,7 +24,10 @@ public final class HttpHeaderLogs {
     "sun.net.www.protocol.http.HttpURLConnection",
     "com.google.api.client.http.HttpTransport",
     "org.apache.http.headers",
-    "org.apache.http.wire" );
+    "org.apache.http.wire",
+    // gRPC over shaded Netty (Google's Spanner and BigQuery Storage clients) writes the metadata, the token among it
+    "io.grpc.netty.shaded.io.grpc.netty.NettyClientHandler",
+    "io.grpc.netty.shaded.io.netty.handler.codec.http2" );
 
   /** Drops records below INFO; keeps any filter the logger already had. */
   private static final class AtLeastInfo implements Filter {
