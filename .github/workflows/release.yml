@@ -65,6 +65,7 @@ jobs:
     uses: ./.github/workflows/helix-plugin-core.yml
     permissions:
       contents: write
+      packages: write  # the called workflow's packages job asks for it; without it the run fails at start-up
     with:
       version: ${{ needs.prepare.outputs.version }}
 
