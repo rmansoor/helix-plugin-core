@@ -386,6 +386,39 @@ class StageTest {
   }
 
   @Test
+  void aFailedApplyLeavesNoJournalSoNothingLooksCutOff() throws Exception {
+    // CWDI-416: a failure used to leave journal.json with nothing in it
+    stage( layout, dir, server( "aaa", "1.0.0" ), "aaa", "1.0.0", Action.INSTALL );
+    Files.createDirectories( system.resolve( "aaa" ) );
+    Files.writeString( system.resolve( "aaa/by-hand.txt" ), "x" );
+    assertEquals( Outcome.FAILED, apply().get( 0 ).outcome() );
+    assertFalse( Files.exists( layout.journal() ) );
+    assertFalse( Applier.unfinished( layout ) );
+    assertFalse( new Applier( layout, CLOCK ).hasWork(), "a start after a failure doesn't take the lock" );
+  }
+
+  @Test
+  void anEmptyJournalFromAnOlderVersionIsNotAnApplyCutOffAndIsCleanedUp() throws Exception {
+    Fs.writeJson( layout.journal(), Fs.JSON.createObjectNode().put( "version", 1 ).set( "applying",
+      Fs.JSON.createObjectNode() ) );
+    assertFalse( Applier.unfinished( layout ) );
+    assertFalse( new Applier( layout, CLOCK ).hasWork() );
+    stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.INSTALL );
+    assertEquals( Outcome.APPLIED, apply().get( 0 ).outcome() );
+    assertFalse( Files.exists( layout.journal() ) );
+  }
+
+  @Test
+  void aJournalThatNamesAPluginIsAnApplyCutOff() throws Exception {
+    Fs.writeJson( layout.journal(), Fs.JSON.createObjectNode().put( "version", 1 ).set( "applying",
+      Fs.JSON.createObjectNode().set( "demo", Fs.JSON.createObjectNode() ) ) );
+    assertTrue( Applier.unfinished( layout ) );
+    assertTrue( new Applier( layout, CLOCK ).hasWork() );
+    Files.writeString( layout.journal(), "{ not json" );
+    assertTrue( Applier.unfinished( layout ), "unreadable: applyAll reports it" );
+  }
+
+  @Test
   void anUnreadableActionFileFailsOnlyThatPlugin() throws Exception {
     stage( layout, dir, server( "demo", "1.0.0" ), "demo", "1.0.0", Action.INSTALL );
     Files.writeString( layout.action( "demo" ), "{ not json" );

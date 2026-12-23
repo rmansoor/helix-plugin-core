@@ -571,6 +571,21 @@ class MainTest {
   }
 
   @Test
+  void afterAFailedApplyStatusSaysNothingIsWaiting() throws Exception {
+    // CWDI-416: status said an apply was cut off, with exit 0
+    allowUnsigned( system );
+    String srv = system.toString();
+    assertEquals( Main.RESTART_NEEDED, run( "--server", srv, "install", pdiPkg( "steps", "1.0.0", "\"11.1\"", null )
+      .toString(), "--yes" ) );
+    Files.createDirectories( system.resolve( "kettle/plugins/steps" ) ); // a folder in the way
+    assertEquals( Main.ERROR, run( "--server", srv, "apply" ) );
+    assertEquals( Main.NOTHING_TO_DO, run( "--server", srv, "status" ) );
+    JsonNode st = json( "--server", srv, "status" );
+    assertFalse( st.path( "unfinishedApply" ).asBoolean(), st.toString() );
+    assertEquals( 1, st.path( "failed" ).size(), st.toString() );
+  }
+
+  @Test
   void aPdiOnlyPackageGoesIntoTheServersKettlePlugins() throws Exception {
     allowUnsigned( system );
     Path kettle = system.resolve( "kettle/plugins" );

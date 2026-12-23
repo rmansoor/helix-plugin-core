@@ -70,7 +70,23 @@ public final class Applier {
 
   /** True when there is something to apply or to finish. Reads only; safe to call without the lock. */
   public boolean hasWork() throws IOException {
-    return Fs.exists( layout.journal() ) || !actionFiles().isEmpty();
+    return unfinished( layout ) || !actionFiles().isEmpty();
+  }
+
+  /**
+   * True when an apply was cut off (a crash) and the next start or apply finishes it: the journal names a plugin.
+   * A journal with nothing in it (left by an older version after a failed apply, CWDI-416) is not one.
+   */
+  public static boolean unfinished( Layout layout ) throws IOException {
+    if ( !Fs.exists( layout.journal() ) ) {
+      return false;
+    }
+    try {
+      JsonNode j = Fs.JSON.readTree( layout.journal().toFile() );
+      return !( j instanceof ObjectNode o ) || o.path( "applying" ).size() > 0;
+    } catch ( IOException e ) {
+      return true; // unreadable: applyAll reports it
+    }
   }
 
   /**
@@ -172,7 +188,7 @@ public final class Applier {
       } catch ( IOException | RuntimeException e ) {
         undo( plan, i );
         journal.with( "applying" ).remove( id );
-        Fs.writeJson( layout.journal(), journal );
+        saveJournal( journal );
         keepFailed( id, applyId );
         String why = "step " + ( i + 1 ) + " (" + plan.get( i ).path( "op" ).asText() + ") failed: " + e;
         recordFailure( id, kind, change, applyId, why );
@@ -184,12 +200,17 @@ public final class Applier {
       afterStep.after( id, i + 1, true );
     }
     journal.with( "applying" ).remove( id );
+    saveJournal( journal );
+    return new Result( id, kind, Outcome.APPLIED, version( change ), null );
+  }
+
+  /** Writes the journal back, or deletes it when no plugin is being applied, after a success or a failure alike. */
+  private void saveJournal( ObjectNode journal ) throws IOException {
     if ( journal.with( "applying" ).isEmpty() ) {
       Files.deleteIfExists( layout.journal() );
     } else {
       Fs.writeJson( layout.journal(), journal );
     }
-    return new Result( id, kind, Outcome.APPLIED, version( change ), null );
   }
 
   // ---- plans ----
@@ -499,7 +520,8 @@ public final class Applier {
         }
       }
     }
-    if ( !Fs.exists( layout.journal() ) ) {
+    if ( !unfinished( layout ) ) {
+      Files.deleteIfExists( layout.journal() ); // an empty one, left by an older version after a failed apply
       Fs.deleteTree( layout.work() );
     }
   }
