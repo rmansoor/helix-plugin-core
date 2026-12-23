@@ -4,6 +4,10 @@ package org.pentaho.helix.connector.spi;
  * A native connector (CWBA-626): a source that has no good JDBC driver. Its descriptor names the implementing class
  * ({@code native.factoryClass}), which needs a public no-argument constructor; the server makes one per loaded
  * connector, in the connector's own class loader, and may call it from many threads.
+ *
+ * <p>An implementation that is also {@link AutoCloseable} is closed when the connector unloads (CWBA-649), after its
+ * sessions: the place to stop threads or pools its client library keeps for the whole JVM, which would otherwise keep
+ * the connector's class loader in memory.
  */
 public interface SourceConnector {
 

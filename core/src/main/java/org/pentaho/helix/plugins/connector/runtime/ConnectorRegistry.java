@@ -563,6 +563,7 @@ public final class ConnectorRegistry implements AutoCloseable {
   }
 
   private void unload( Connector c ) {
+    closeSource( c );
     if ( c.shim != null ) {
       if ( registered ) {
         try {
@@ -587,6 +588,29 @@ public final class ConnectorRegistry implements AutoCloseable {
     }
     if ( !c.descriptor.driver().nativeCode() ) {
       closeQuietly( c.loader );
+    }
+  }
+
+  /**
+   * Closes a native connector's implementation when it is {@link AutoCloseable} (CWBA-649): a client library that keeps
+   * a JVM-wide thread or pool, such as the MongoDB driver's buffer pool pruner, stops it there; otherwise it would keep
+   * the connector's class loader in memory. Not when the connector has native code: its loader is kept for the next
+   * load, and its library's JVM-wide state with it.
+   */
+  private static void closeSource( Connector c ) {
+    org.pentaho.helix.connector.spi.SourceConnector s = c.source;
+    c.source = null;
+    if ( s instanceof AutoCloseable closeable && !c.descriptor.driver().nativeCode() ) {
+      Thread t = Thread.currentThread();
+      ClassLoader before = t.getContextClassLoader();
+      t.setContextClassLoader( c.loader );
+      try {
+        closeable.close();
+      } catch ( Exception | LinkageError ignored ) {
+        // it may keep the loader in memory until the server stops
+      } finally {
+        t.setContextClassLoader( before );
+      }
     }
   }
 
