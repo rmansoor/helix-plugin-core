@@ -221,7 +221,7 @@ public final class DriverStore {
   }
 
   /**
-   * Removes {@code fileName} of connector {@code d} (and a staged copy of it). The connector stops loading at the next
+   * Removes {@code fileName} of connector {@code d} (and a staged copy of it, or a refused one with its reason). The connector stops loading at the next
    * start; the connections that use it show "Driver needed" and are kept.
    */
   public Change remove( ConnectorDescriptor d, String fileName ) throws IOException, RefusedChange {
@@ -232,6 +232,11 @@ public final class DriverStore {
     boolean gone = Files.deleteIfExists( dir.resolve( fileName ) );
     Path staged = dir.resolve( STAGED );
     gone |= Files.deleteIfExists( staged.resolve( fileName ) );
+    Path aside = dir.resolve( REFUSED );
+    if ( Files.deleteIfExists( aside.resolve( fileName ) ) ) {
+      Files.deleteIfExists( aside.resolve( fileName + ".reason.txt" ) );
+      gone = true;
+    }
     if ( !gone ) {
       throw new RefusedChange( fileName + " isn't there", true );
     }

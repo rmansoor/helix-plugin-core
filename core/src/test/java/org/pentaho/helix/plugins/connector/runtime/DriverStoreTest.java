@@ -166,6 +166,8 @@ class DriverStoreTest {
     assertEquals( "file system", s.record( "vendor" ).entry( "vendordb-2.5.jar" ).orElseThrow().installedBy() );
     assertTrue( Files.exists( dir.resolve( ".refused/vendordb-1.0.jar" ) ) );
     assertTrue( Files.readString( dir.resolve( ".refused/vendordb-1.0.jar.reason.txt" ) ).contains( "version 1.0" ) );
+    assertEquals( "removed", s.remove( d(), "vendordb-1.0.jar" ).action() );
+    assertTrue( Files.notExists( dir.resolve( ".refused/vendordb-1.0.jar.reason.txt" ) ) );
   }
 
   @Test
