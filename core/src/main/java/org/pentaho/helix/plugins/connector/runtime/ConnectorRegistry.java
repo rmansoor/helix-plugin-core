@@ -300,6 +300,42 @@ public final class ConnectorRegistry implements AutoCloseable {
     return new Added( List.copyOf( r.loaded().values() ), r.problems(), r.waiting() );
   }
 
+  /**
+   * Loads connector {@code id}, which waits for its customer-supplied driver, once its driver files are in the drivers
+   * folder (a worker fetched them from its server, CWBA-772). Nothing already loaded changes. Empty when the connector
+   * isn't waiting or its driver is still not complete; the connector then keeps waiting.
+   *
+   * @throws IllegalStateException when the registry is closed
+   */
+  public synchronized Optional<Connector> loadWaiting( String id ) throws IOException {
+    if ( closed ) {
+      throw new IllegalStateException( "the connector registry is closed" );
+    }
+    Waiting w = waiting.stream().filter( x -> x.descriptor().id().equals( id ) ).findFirst().orElse( null );
+    if ( w == null || connectors.containsKey( id ) ) {
+      return Optional.empty();
+    }
+    Path plugin = w.folder().getParent().getParent();
+    Map<String, String> taken = new TreeMap<>();
+    for ( Connector c : connectors() ) {
+      taken.put( c.id(), c.pluginId() );
+    }
+    for ( Waiting x : waiting ) {
+      if ( !x.descriptor().id().equals( id ) ) {
+        taken.putIfAbsent( x.descriptor().id(), x.pluginId() );
+      }
+    }
+    Read r = read( List.of( plugin ), driversFolder, options, taken );
+    Connector c = r.loaded().get( id );
+    if ( c == null ) {
+      return Optional.empty(); // the plugin's other connectors are all taken, so only this one can load
+    }
+    connectors.put( id, c );
+    waiting.removeIf( x -> x.descriptor().id().equals( id ) );
+    problems.removeIf( p -> p.connectorId().equals( id ) );
+    return Optional.of( c );
+  }
+
   /** Reads the plugin folders; a connector id in {@code taken} (id to plugin) is left out. */
   private static Read read( List<Path> pluginFolders, Path driversFolder, Options options, Map<String, String> taken )
     throws IOException {
