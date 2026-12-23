@@ -103,14 +103,14 @@ public final class InstalledFiles {
   }
 
   /**
-   * Copies connector {@code id} of the installed plugin in {@code pluginFolder} to
-   * {@code target/connectors/<id>/}: its {@code connector.json} and the {@code *.jar} files of its {@code lib/},
-   * nothing else. Each must be a plain file listed in the plugin's {@value #FILE} with the same SHA-256, and
-   * {@code lib/} must hold exactly the jars listed. Nothing is left in the target when a check fails.
+   * The files of connector {@code id} in the installed plugin in {@code pluginFolder} with their SHA-256, by path relative
+   * to the plugin folder: its {@code connector.json} and the {@code *.jar} files of its {@code lib/}, as the plugin's
+   * {@value #FILE} lists them (CWBA-802: what a server gives a worker). {@code lib/} must hold exactly the jars listed.
+   * The files' content isn't read here; {@link #copyConnector} and a worker that fetches them check it.
    *
-   * @throws Mismatch when the plugin has no checksums, or a file is missing, extra, not a plain file or changed
+   * @throws Mismatch when the plugin has no checksums, or a file is missing or extra
    */
-  public static void copyConnector( Path pluginFolder, String id, Path target ) throws IOException, Mismatch {
+  public static Map<String, String> connectorFiles( Path pluginFolder, String id ) throws IOException, Mismatch {
     if ( !CONNECTOR_ID.matcher( id ).matches() ) {
       throw new Mismatch( "the connector folder " + id + " isn't a connector id" );
     }
@@ -148,6 +148,25 @@ public final class InstalledFiles {
       throw new Mismatch( !extra.isEmpty() ? extra.first() + " isn't one the plugin's package installed"
         : missing.first() + " is missing" );
     }
+    return wanted;
+  }
+
+  /** The folder of connector {@code id} in a plugin, relative to the plugin folder, ending in {@code /}. */
+  public static String connectorBase( String id ) {
+    return ConnectorDescriptor.FOLDER + "/" + id + "/";
+  }
+
+  /**
+   * Copies connector {@code id} of the installed plugin in {@code pluginFolder} to
+   * {@code target/connectors/<id>/}: its {@code connector.json} and the {@code *.jar} files of its {@code lib/},
+   * nothing else. Each must be a plain file listed in the plugin's {@value #FILE} with the same SHA-256, and
+   * {@code lib/} must hold exactly the jars listed. Nothing is left in the target when a check fails.
+   *
+   * @throws Mismatch when the plugin has no checksums, or a file is missing, extra, not a plain file or changed
+   */
+  public static void copyConnector( Path pluginFolder, String id, Path target ) throws IOException, Mismatch {
+    Map<String, String> wanted = connectorFiles( pluginFolder, id );
+    String base = connectorBase( id );
     Path dest = target.resolve( base ).normalize();
     if ( !dest.startsWith( target.normalize() ) ) {
       throw new Mismatch( "the connector folder " + id + " isn't a connector id" );
