@@ -38,6 +38,27 @@ final class FakeDrivers {
     }
     """;
 
+  /** A second driver class in the same jar that registers itself when it initialises, as ClickHouse's legacy one does. */
+  static final String LEGACY = "com.example.fakedb.LegacyDriver";
+
+  private static final String LEGACY_SOURCE = """
+    package com.example.fakedb;
+    import java.sql.*;
+    import java.util.Properties;
+    public final class LegacyDriver implements Driver {
+      static {
+        try { DriverManager.registerDriver( new LegacyDriver() ); } catch ( SQLException e ) { throw new ExceptionInInitializerError( e ); }
+      }
+      public Connection connect( String url, Properties info ) { return null; }
+      public boolean acceptsURL( String url ) { return false; }
+      public DriverPropertyInfo[] getPropertyInfo( String url, Properties info ) { return new DriverPropertyInfo[ 0 ]; }
+      public int getMajorVersion() { return 1; }
+      public int getMinorVersion() { return 0; }
+      public boolean jdbcCompliant() { return false; }
+      public java.util.logging.Logger getParentLogger() { return java.util.logging.Logger.getLogger( "fakedb" ); }
+    }
+    """;
+
   private static final String DRIVER_SOURCE = """
     package com.example.fakedb;
     import java.sql.*;
@@ -94,17 +115,19 @@ final class FakeDrivers {
     Path lib = src.resolve( "com/example/shared/Lib.java" );
     Path drv = src.resolve( "com/example/fakedb/FakeDriver.java" );
     Path msg = src.resolve( "com/example/fakedb/Messages.java" );
+    Path legacy = src.resolve( "com/example/fakedb/LegacyDriver.java" );
     Files.createDirectories( lib.getParent() );
     Files.createDirectories( drv.getParent() );
     Files.writeString( lib, LIB.replace( "%VERSION%", String.valueOf( version ) ) );
     Files.writeString( drv, DRIVER_SOURCE.replace( "%MAJOR%", String.valueOf( version ) ) );
     Files.writeString( msg, MESSAGES );
+    Files.writeString( legacy, LEGACY_SOURCE );
     JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
     if ( javac == null ) {
       throw new IllegalStateException( "the tests need a JDK (javac)" );
     }
     int rc = javac.run( null, null, null, "-d", out.toString(), "--release", "17", lib.toString(), drv.toString(),
-      msg.toString() );
+      msg.toString(), legacy.toString() );
     if ( rc != 0 ) {
       throw new IllegalStateException( "javac failed: " + rc );
     }

@@ -24,7 +24,8 @@ import org.pentaho.helix.plugins.connector.runtime.ConnectorRegistry;
 /**
  * A JDBC connector reached the way the platform reaches it: through the registry's connector (never DriverManager or
  * Class.forName), with the URL from the descriptor's template and the user, password and other settings as properties.
- * Reads are plain SELECTs with quoted names; replace is a delete and insert in one transaction. Upsert is dialect SQL
+ * Reads are plain SELECTs with quoted names; replace is a delete (with a WHERE clause, which some databases, ClickHouse
+ * among them, require) and insert in one transaction. Upsert is dialect SQL
  * the platform owns, so it's left to the platform's checks.
  */
 final class JdbcSource implements Source {
@@ -167,7 +168,7 @@ final class JdbcSource implements Source {
     try {
       if ( mode == WriteMode.REPLACE ) {
         try ( Statement s = c.createStatement() ) {
-          s.executeUpdate( "DELETE FROM " + name( schema.table(), q ) );
+          s.executeUpdate( "DELETE FROM " + name( schema.table(), q ) + " WHERE 1 = 1" );
         }
       }
       long n = 0;

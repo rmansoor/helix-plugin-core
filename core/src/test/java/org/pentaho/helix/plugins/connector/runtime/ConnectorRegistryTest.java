@@ -279,6 +279,42 @@ class ConnectorRegistryTest {
     assertNull( loader.get(), "the connector's class loader is still reachable after unloading" );
   }
 
+  /**
+   * Another loader (the server's, or another connector's) has a driver of the same class name registered. When the
+   * cleanup lists the drivers, DriverManager initialises the connector's copy of that class to check it is visible, and
+   * it registers itself: the cleanup must catch that one too.
+   */
+  @Test
+  void aDriverThatRegistersWhileTheCleanupListsIsDeregisteredToo() throws Exception {
+    Path system = system();
+    FakeDrivers.install( work, system, "connector-fake", "fake-one", 1 );
+    Path other = FakeDrivers.jar( work, work.resolve( "other/fake.jar" ), 1 );
+    java.sql.Driver elsewhere;
+    try ( java.net.URLClassLoader host = new java.net.URLClassLoader( new java.net.URL[] { other.toUri().toURL() },
+      getClass().getClassLoader() ) ) {
+      elsewhere = (java.sql.Driver) Class.forName( FakeDrivers.LEGACY, true, host ).getDeclaredConstructor().newInstance();
+    }
+    try {
+      ConnectorRegistry r = ConnectorRegistry.load( system, Options.defaults() );
+      WeakReference<ClassLoader> loader = use( r );
+      r.close();
+      r = null;
+      for ( int i = 0; i < 100 && loader.get() != null; i++ ) {
+        System.gc();
+        Thread.sleep( 50 );
+      }
+      assertNull( loader.get(), "the connector's class loader is still reachable after unloading" );
+    } finally {
+      for ( java.sql.Driver d : java.util.Collections.list( DriverManager.getDrivers() ) ) {
+        if ( d.getClass().getName().equals( FakeDrivers.LEGACY ) ) {
+          DriverManager.deregisterDriver( d );
+        }
+      }
+      // the other loader's copy stays registered (it accepts no URL); only code that sees its class could remove it
+      elsewhere = null;
+    }
+  }
+
   /** Connects once (so the fake driver registers itself with DriverManager) and keeps nothing but a weak reference. */
   private static WeakReference<ClassLoader> use( ConnectorRegistry r ) throws Exception {
     Connector c = r.connector( "fake-one" ).orElseThrow();
