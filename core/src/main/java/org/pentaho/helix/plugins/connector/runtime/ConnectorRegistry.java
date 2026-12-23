@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -439,7 +440,7 @@ public final class ConnectorRegistry implements AutoCloseable {
     return List.copyOf( waiting );
   }
 
-  /** Unloads every connector: shims leave DriverManager, drivers are deregistered, loaders closed. */
+  /** Unloads every connector: shims leave DriverManager, drivers are deregistered, bundles dropped, loaders closed. */
   @Override
   public void close() {
     List<Connector> all;
@@ -480,6 +481,9 @@ public final class ConnectorRegistry implements AutoCloseable {
   }
 
   private static void closeQuietly( ConnectorClassLoader loader ) {
+    // The JDK's ResourceBundle cache keeps bundles a driver loaded (mssql-jdbc does) through soft references, which a
+    // GC only clears when memory runs short: until then they would keep the connector's loader in memory.
+    ResourceBundle.clearCache( loader );
     try {
       loader.close();
     } catch ( IOException ignored ) {
