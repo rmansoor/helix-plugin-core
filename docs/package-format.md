@@ -24,6 +24,14 @@ The file name's `<id>` and `<version>` must equal the manifest's. Readers also e
 package, each file and the number of entries) so a package can't fill a disk when unpacked; the limits are settings of
 the reader, not part of the format.
 
+### Installed checksums
+
+When a package is installed, the plugin manager writes `.helix-files.sha256` into the plugin's folder: the lines of
+`SHA256SUMS` for the installed part (`server/` or `pdi/`), with that prefix removed, in the same format. It moves with
+the folder on upgrade, rollback and removal. A worker that loads a server's connectors from the server's folder (the
+bundled Tray worker, CWBA-799) loads a connector only when its `connector.json` and `lib/*.jar` match these lines,
+with no jar missing or extra. A package may not carry a file of that name.
+
 ## The manifest, `helix-plugin.json`
 
 The JSON schema is [schema/helix-plugin.schema.json](../schema/helix-plugin.schema.json) (`manifestVersion` 1). A
