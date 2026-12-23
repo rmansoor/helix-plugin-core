@@ -669,10 +669,62 @@ public abstract class ConnectorConformance {
       System.gc();
       Thread.sleep( 100 );
     }
+    // A daemon thread of the driver's own classes that ends by itself once idle (Okio's watchdog, inside Trino's
+    // driver, waits a minute without work and can't be stopped sooner) holds the loader until then: that isn't a leak,
+    // so give such threads up to 75 seconds.
+    List<String> ending = ref.get() == null ? List.of() : threadsDefinedBy( ref );
+    for ( long until = System.nanoTime() + 75_000_000_000L; ref.get() != null && !threadsDefinedBy( ref ).isEmpty()
+      && System.nanoTime() < until; ) {
+      System.gc();
+      Thread.sleep( 250 );
+    }
+    if ( ref.get() != null ) {
+      // Soft references (the JDK's ResourceBundle cache, Jackson's per-thread buffer recyclers kept in a ThreadLocal
+      // of the thread that read) only go when memory runs short, and System.gc() doesn't clear them: they would hold
+      // the loader until then, which isn't a leak. Make memory run short once, as the JVM would.
+      squeezeSoftReferences();
+      for ( int i = 0; i < 20 && ref.get() != null; i++ ) {
+        System.gc();
+        Thread.sleep( 100 );
+      }
+    }
     assertNull( ref.get(), "the connector's class loader stays in memory after unloading: a thread, a static field "
-      + "elsewhere or a registration (JDBC, JMX, a shutdown hook) still holds it" );
+      + "elsewhere or a registration (JDBC, JMX, a shutdown hook) still holds it"
+      + ( ending.isEmpty() ? "" : "; threads of its own classes that ran after unloading: " + ending
+      + ( threadsDefinedBy( ref ).isEmpty() ? " (they ended)" : " (still running after 75 s)" ) ) );
     load();
     source().test();
+  }
+
+  /**
+   * Allocates until the heap is full, then lets it all go: the JVM clears every soft reference before it would throw
+   * {@link OutOfMemoryError}.
+   */
+  @SuppressWarnings( "unused" )
+  private static void squeezeSoftReferences() {
+    List<long[]> fill = new ArrayList<>();
+    try {
+      long max = Runtime.getRuntime().maxMemory();
+      for ( long taken = 0; taken < 2 * max; taken += 8L * ( 1 << 20 ) ) {
+        fill.add( new long[ 1 << 20 ] );
+      }
+    } catch ( OutOfMemoryError expected ) {
+      // what it was for
+    } finally {
+      fill.clear();
+    }
+  }
+
+  /** Live daemon threads whose own class the connector's loader defined (a driver's helper thread). */
+  private static List<String> threadsDefinedBy( WeakReference<ClassLoader> ref ) {
+    ClassLoader loader = ref.get();
+    List<String> out = new ArrayList<>();
+    for ( Thread t : Thread.getAllStackTraces().keySet() ) {
+      if ( loader != null && t.isAlive() && t.isDaemon() && t.getClass().getClassLoader() == loader ) {
+        out.add( t.getName() );
+      }
+    }
+    return out;
   }
 
   private static List<String> threadsOf( WeakReference<ClassLoader> ref ) {

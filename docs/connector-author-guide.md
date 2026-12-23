@@ -92,8 +92,13 @@ Each connector runs in its own `ConnectorClassLoader` over its `lib/*.jar` (plus
   shutdown; upgrades and removals still wait for a restart. At shutdown the shim leaves `DriverManager`, drivers that registered themselves are deregistered from inside your loader, and the
   loader is closed. It must then be garbage-collected. So: stop every thread you start (or make them daemons that end
   when the session closes), close pools and clients in `ConnectorSession.close()`, and don't park objects in static
-  fields of server classes or in `ThreadLocal`s on threads you don't own. The kit's check 8 fails a connector that
-  leaves a thread or keeps its loader alive.
+  fields of server classes or in `ThreadLocal`s on threads you don't own. A JDBC driver class (or your wrapper of it)
+  that keeps threads or an HTTP client can implement `AutoCloseable`: the registry closes it, with your loader as the
+  context class loader, before it lets go of the loader (not for `nativeCode` drivers, which are kept). The kit's check
+  8 fails a connector that leaves a thread or keeps its loader alive. It allows two things that end by themselves: a
+  daemon thread of your own classes that stops after a while idle (it waits up to 75 seconds; Okio's watchdog inside
+  OkHttp takes a minute), and soft references (the JDK's caches, Jackson's per-thread buffers), which it clears by
+  making memory run short once, as the JVM would.
 
 ## 4. Native connectors: the SPI
 

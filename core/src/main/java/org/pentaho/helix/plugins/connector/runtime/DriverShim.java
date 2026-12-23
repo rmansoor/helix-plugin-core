@@ -91,6 +91,27 @@ public final class DriverShim implements Driver {
 
   /** Refuses every later call and lets go of the driver and its loader. */
   void close() {
+    close( false );
+  }
+
+  /**
+   * Refuses every later call and lets go of the driver and its loader; with {@code closeDriver}, first closes the
+   * driver when it is {@link AutoCloseable} (a driver that keeps threads or an HTTP client pool, such as Trino's, stops
+   * them there; otherwise they would keep the connector's class loader in memory). Not for a native driver: its loader
+   * and drivers are kept for the next load.
+   */
+  void close( boolean closeDriver ) {
+    Driver d = driver;
+    if ( closeDriver && d instanceof AutoCloseable c ) {
+      try {
+        withLoader( () -> {
+          c.close();
+          return null;
+        } );
+      } catch ( Exception | LinkageError ignored ) {
+        // it may keep the loader in memory until the server stops
+      }
+    }
     closed = true;
     driver = null;
     load = null;
