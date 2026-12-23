@@ -404,7 +404,7 @@ public final class Main {
     int waiting = pendingInto( places, r );
     boolean unfinished = false;
     for ( Layout l : places.layouts() ) {
-      unfinished |= Files.exists( l.journal() );
+      unfinished |= Applier.unfinished( l );
     }
     r.json.put( "unfinishedApply", unfinished );
     if ( unfinished ) {
