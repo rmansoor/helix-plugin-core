@@ -30,11 +30,20 @@ final class FakeDrivers {
     }
     """;
 
+  /** A message bundle, as many real drivers have: the JDK's bundle cache keeps it, and so its loader, softly. */
+  private static final String MESSAGES = """
+    package com.example.fakedb;
+    public final class Messages extends java.util.ListResourceBundle {
+      protected Object[][] getContents() { return new Object[][] { { "refused", "refused by the fake database" } }; }
+    }
+    """;
+
   private static final String DRIVER_SOURCE = """
     package com.example.fakedb;
     import java.sql.*;
     import java.util.Properties;
     public final class FakeDriver implements Driver {
+      static final java.util.ResourceBundle MESSAGES = java.util.ResourceBundle.getBundle( "com.example.fakedb.Messages" );
       static {
         try { DriverManager.registerDriver( new FakeDriver() ); } catch ( SQLException e ) { throw new ExceptionInInitializerError( e ); }
       }
@@ -47,7 +56,7 @@ final class FakeDrivers {
           throw new SQLException( "the context class loader is not the driver's" );
         }
         if ( "fail".equals( info.getProperty( "mode" ) ) ) {
-          throw new SQLException( "refused by the fake database" );
+          throw new SQLException( MESSAGES.getString( "refused" ) );
         }
         final String user = info.getProperty( "user" );
         return (Connection) java.lang.reflect.Proxy.newProxyInstance( FakeDriver.class.getClassLoader(),
@@ -84,15 +93,18 @@ final class FakeDrivers {
     Path out = Files.createTempDirectory( work, "classes" );
     Path lib = src.resolve( "com/example/shared/Lib.java" );
     Path drv = src.resolve( "com/example/fakedb/FakeDriver.java" );
+    Path msg = src.resolve( "com/example/fakedb/Messages.java" );
     Files.createDirectories( lib.getParent() );
     Files.createDirectories( drv.getParent() );
     Files.writeString( lib, LIB.replace( "%VERSION%", String.valueOf( version ) ) );
     Files.writeString( drv, DRIVER_SOURCE.replace( "%MAJOR%", String.valueOf( version ) ) );
+    Files.writeString( msg, MESSAGES );
     JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
     if ( javac == null ) {
       throw new IllegalStateException( "the tests need a JDK (javac)" );
     }
-    int rc = javac.run( null, null, null, "-d", out.toString(), "--release", "17", lib.toString(), drv.toString() );
+    int rc = javac.run( null, null, null, "-d", out.toString(), "--release", "17", lib.toString(), drv.toString(),
+      msg.toString() );
     if ( rc != 0 ) {
       throw new IllegalStateException( "javac failed: " + rc );
     }
