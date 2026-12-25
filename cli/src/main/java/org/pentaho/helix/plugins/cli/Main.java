@@ -386,6 +386,8 @@ public final class Main {
         p.put( "id", m.id() );
         p.put( "name", m.name() );
         p.put( "version", m.version().toString() );
+        // the license id the manifest names, for the designer's window (CWDI-363); null when it needs none
+        p.put( "license", m.license() );
         p.put( "managed", true );
         p.putArray( "parts" ).add( inst.layout.kind().part() );
         byId.put( m.id(), p );
@@ -415,6 +417,8 @@ public final class Main {
         p.put( "id", m.id() );
         p.put( "name", m.name() );
         p.put( "version", m.version().toString() );
+        // the license id the manifest names, for the designer's window (CWDI-363); null when it needs none
+        p.put( "license", m.license() );
         p.put( "managed", true );
         p.putArray( "parts" ).add( l.kind().part() );
         byId.put( m.id(), p );

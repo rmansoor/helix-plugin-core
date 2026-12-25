@@ -390,6 +390,9 @@ class MainTest {
     assertEquals( "cdf", list.path( "plugins" ).get( 0 ).path( "folder" ).asText() );
     assertFalse( list.path( "plugins" ).get( 0 ).path( "managed" ).asBoolean() );
     assertEquals( "1.0.0", list.path( "plugins" ).get( 1 ).path( "version" ).asText() );
+    // the manifest's license id, for the designer's Plugin Manager window (CWDI-363)
+    assertEquals( "none", list.path( "plugins" ).get( 1 ).path( "license" ).asText() );
+    assertTrue( list.path( "plugins" ).get( 0 ).path( "license" ).isMissingNode(), "a folder it didn't install has none" );
 
     assertEquals( Main.RESTART_NEEDED, run( "--server", system.toString(), "upgrade",
       serverPkg( "demo", "1.1.0", "" ).toString(), "--yes" ) );

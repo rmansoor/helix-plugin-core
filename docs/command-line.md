@@ -24,7 +24,7 @@ holds. A PDI installation puts the thin jar and helix-plugin-core in `data-integ
 
 | Command | What | Exit code |
 |---|---|---|
-| `list` | the plugin folders, with id and version for those the manager installed, and waiting changes | 0 |
+| `list` | the plugin folders, with id, version and license id (`--json`: `license`, from the manifest) for those the manager installed, and waiting changes | 0 |
 | `status` | waiting changes, an apply cut off by a crash, changes that failed | 0, or 2 when nothing is waiting |
 | `plan` | what the next start will apply | 0, or 2 |
 | `verify <file.hpk>` | checks a package as `install` would: checksums, signature, requirements, the right part | 0, 4, 5 |
