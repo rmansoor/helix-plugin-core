@@ -15,6 +15,8 @@ What it does, story by story:
 | `helix-plugins` / `pdi-plugins` command line (offline mode) | CWBA-564, CWDI-360 | [docs/command-line.md](docs/command-line.md) |
 | Read the license portal's signed plugin catalog: link, available plugins and updates this installation can run, withdrawn versions, install from the portal (`org.pentaho.helix.plugins.catalog`) | CWBA-588 | [docs/command-line.md](docs/command-line.md#the-portals-catalog-cwba-588) |
 
+Engine service interfaces: the Reporting engine's `ReportingService` and its types (`org.pentaho.helix.engines.reporting`), JDK types only: [docs/engine-services.md](docs/engine-services.md) (CWBA-875).
+
 Guides (CWBA-592): [administrator guide](docs/admin-guide.md) (install, upgrade, remove and roll back plugins on
 the Plugins page, the command line, plugins.yaml and bundles; every command and exit code) and
 [plugin-author guide](docs/plugin-author-guide.md) (writing a manifest, building and signing a package).
