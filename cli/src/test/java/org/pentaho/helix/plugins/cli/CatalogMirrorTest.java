@@ -145,7 +145,13 @@ class CatalogMirrorTest {
 
   /** studio-reporting 1.0.0 and 1.1.0, and 0.9.0 withdrawn. */
   void catalog() throws Exception {
+    catalog( "2026-12-21T12:00:00Z", false );
+  }
+
+  /** As {@link #catalog()}, generated at {@code generatedAt}; {@code withdraw11}: 1.1.0 is withdrawn too. */
+  void catalog( String generatedAt, boolean withdraw11 ) throws Exception {
     CatalogFixture f = new CatalogFixture();
+    f.root.put( "generatedAt", generatedAt );
     ObjectNode p = f.plugin( "studio-reporting", "server", "none" );
     ObjectNode old = CatalogFixture.version( p, "0.9.0", "stable", publish( "70", "studio-reporting", "0.9.0" ),
       ">=1.0.0 <2.0.0", 70 );
@@ -153,7 +159,13 @@ class CatalogMirrorTest {
     old.put( "withdrawnReason", "Test: broken build" );
     old.putNull( "download" );
     CatalogFixture.version( p, "1.0.0", "stable", publish( "71", "studio-reporting", "1.0.0" ), ">=1.0.0 <2.0.0", 71 );
-    CatalogFixture.version( p, "1.1.0", "stable", publish( "72", "studio-reporting", "1.1.0" ), ">=1.0.0 <2.0.0", 72 );
+    ObjectNode v11 = CatalogFixture.version( p, "1.1.0", "stable", publish( "72", "studio-reporting", "1.1.0" ),
+      ">=1.0.0 <2.0.0", 72 );
+    if ( withdraw11 ) {
+      v11.put( "withdrawn", true );
+      v11.put( "withdrawnReason", "Test: broken build" );
+      v11.putNull( "download" );
+    }
     catalog = f.bytes();
     signature = CatalogFixture.sign( catalog, catalogKey );
   }
@@ -283,6 +295,56 @@ class CatalogMirrorTest {
     String message = j.path( "steps" ).get( 0 ).path( "message" ).asText();
     assertTrue( message.contains( "no package of studio-reporting" ) && message.contains( "can't be read" ), message );
     assertNull( j.path( "steps" ).get( 0 ).get( "package" ).textValue() );
+  }
+
+  /** A mirror can't hide a withdrawal by serving an older copy once a newer one was read. */
+  @Test
+  void anOlderCatalogThanOneAlreadyReadIsRefused() throws Exception {
+    catalog();
+    link();
+    run( linked, "mirror", "--out", folder.toString() );
+    Path saved = dir.resolve( "old-mirror" );
+    Files.createDirectories( saved );
+    Files.copy( folder.resolve( MirrorClient.CATALOG ), saved.resolve( MirrorClient.CATALOG ) );
+    Files.copy( folder.resolve( MirrorClient.SIGNATURE ), saved.resolve( MirrorClient.SIGNATURE ) );
+    useMirror( site );
+    assertEquals( Main.DONE, run( site, "available" ).path( "exitCode" ).asInt(), stdout );
+
+    // the portal withdraws 1.1.0; the mirror is updated and read
+    catalog( "2026-12-21T18:00:00Z", true );
+    run( linked, "mirror", "--out", folder.toString() );
+    JsonNode j = run( site, "available" );
+    assertEquals( "2026-12-21T18:00:00Z", j.path( "catalogGeneratedAt" ).asText(), stdout );
+    assertEquals( "1.0.0", j.path( "available" ).get( 0 ).path( "version" ).asText(), "1.1.0 is withdrawn: " + stdout );
+
+    // the mirror goes back to the old copy, still correctly signed
+    Files.copy( saved.resolve( MirrorClient.CATALOG ), folder.resolve( MirrorClient.CATALOG ),
+      java.nio.file.StandardCopyOption.REPLACE_EXISTING );
+    Files.copy( saved.resolve( MirrorClient.SIGNATURE ), folder.resolve( MirrorClient.SIGNATURE ),
+      java.nio.file.StandardCopyOption.REPLACE_EXISTING );
+    j = run( site, "available" );
+    assertEquals( Main.SIGNATURE, j.path( "exitCode" ).asInt(), stdout );
+    assertTrue( j.path( "refusals" ).get( 0 ).path( "message" ).asText().contains( "before the one this installation"
+      + " already read (2026-12-21T18:00:00Z)" ), stdout );
+    j = run( site, "install", "studio-reporting@1.1.0", "--yes" );
+    assertEquals( Main.SIGNATURE, j.path( "exitCode" ).asInt(), stdout );
+    assertFalse( Files.exists( site.resolve( Layout.ROOT ).resolve( "pending/studio-reporting.json" ) ) );
+  }
+
+  @Test
+  void aCatalogOlderThanSevenDaysIsAWarningWithItsAge() throws Exception {
+    // MainTest.CLOCK is 2026-12-22T10:00:00Z
+    catalog( "2026-12-01T10:00:00Z", false );
+    link();
+    JsonNode j = run( linked, "available" );
+    assertEquals( Main.DONE, j.path( "exitCode" ).asInt(), stdout );
+    assertEquals( 21, j.path( "catalogAgeDays" ).asInt(), stdout );
+    assertTrue( j.path( "warnings" ).toString().contains( "generated 21 days ago" ), stdout );
+
+    catalog( "2026-12-20T10:00:00Z", false );
+    j = run( linked, "available" );
+    assertEquals( 2, j.path( "catalogAgeDays" ).asInt(), stdout );
+    assertFalse( j.path( "warnings" ).toString().contains( "days ago" ), stdout );
   }
 
   @Test

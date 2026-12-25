@@ -15,6 +15,7 @@ import java.util.HexFormat;
 import java.util.Optional;
 import org.pentaho.helix.plugins.PackageRefusedException;
 import org.pentaho.helix.plugins.catalog.CatalogFiles;
+import org.pentaho.helix.plugins.catalog.CatalogFreshness;
 import org.pentaho.helix.plugins.catalog.CatalogOffers;
 import org.pentaho.helix.plugins.catalog.CatalogSource;
 import org.pentaho.helix.plugins.catalog.MirrorClient;
@@ -93,8 +94,13 @@ final class Catalogs {
   private PluginCatalog catalog( Main.Report r, CatalogSource source, PortalClient.Fetched f )
     throws IOException, PackageRefusedException {
     PluginCatalog c = PluginCatalog.read( f.json(), f.signature(), CatalogFiles.catalogKeys( inst.layout ) );
+    // CWBA-568: never an older catalog than one already read; and its age
+    CatalogFreshness.Age age = CatalogFreshness.check( inst.layout, c, clock.instant() );
     r.json.put( source.kind(), source.address().toString() );
     r.json.put( "catalogSignedBy", c.signedBy() );
+    r.json.put( "catalogGeneratedAt", age.generatedAt().toString() );
+    r.json.put( "catalogAgeDays", age.days() );
+    if ( age.old() ) r.warning( age.warning() );
     c.skipped().forEach( s -> r.warning( "The catalog lists a version this tool can't read: " + s ) );
     return c;
   }

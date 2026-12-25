@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -13,6 +14,7 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 import org.pentaho.helix.plugins.PackageRefusedException;
 import org.pentaho.helix.plugins.catalog.CatalogFiles;
+import org.pentaho.helix.plugins.catalog.CatalogFreshness;
 import org.pentaho.helix.plugins.catalog.CatalogSource;
 import org.pentaho.helix.plugins.catalog.MirrorClient;
 import org.pentaho.helix.plugins.catalog.PluginCatalog;
@@ -41,12 +43,15 @@ public final class WantedSources implements Closeable {
   }
 
   public static WantedSources open( WantedState wanted, Layout layout ) throws IOException {
-    return open( wanted, layout, MirrorClient::new );
+    return open( wanted, layout, MirrorClient::new, Clock.systemUTC() );
   }
 
-  /** @param mirrors opens the mirror; tests replace it */
-  public static WantedSources open( WantedState wanted, Layout layout, Function<URI, ? extends CatalogSource> mirrors )
-    throws IOException {
+  /**
+   * @param mirrors opens the mirror; tests replace it
+   * @param clock   for the catalog's age
+   */
+  public static WantedSources open( WantedState wanted, Layout layout, Function<URI, ? extends CatalogSource> mirrors,
+                                    Clock clock ) throws IOException {
     WantedSources s = new WantedSources();
     if ( wanted.packages().isPresent() ) {
       s.available.addAll( WantedPlan.scan( wanted.packages().get() ) );
@@ -59,6 +64,9 @@ public final class WantedSources implements Closeable {
     try {
       PortalClient.Fetched f = m.catalog();
       catalog = PluginCatalog.read( f.json(), f.signature(), CatalogFiles.catalogKeys( layout ) );
+      // CWBA-568: never an older catalog than one already read
+      CatalogFreshness.Age age = CatalogFreshness.check( layout, catalog, clock.instant() );
+      if ( age.old() ) s.warnings.add( age.warning() );
     } catch ( IOException | PackageRefusedException e ) {
       String why = "the mirror " + m.address() + " can't be read: " + e.getMessage();
       s.unreadable = why;

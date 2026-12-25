@@ -89,6 +89,17 @@ The folder:
   older signed catalog and hide a withdrawal.
 - Versions withdrawn after a copy stay installable from the mirror until `mirror` runs again. Run it on a schedule.
 
+**Older catalogs are refused.** An old copy of the catalog is still correctly signed, so a mirror, or anyone between
+the installation and the portal, could serve one and hide a withdrawal. Each installation remembers the newest catalog
+it accepted, from the portal or a mirror, in `.plugin-manager/catalog-seen.json`: its signed `generatedAt` and a
+SHA-256 of its plugins. A catalog generated earlier is refused (exit 5, "… before the one this installation already
+read …") unless its plugins are the same. Two portal servers may sign the same content at different times. A catalog
+without `generatedAt` is refused.
+
+**The catalog's age.** `available --json` has `catalogGeneratedAt` and `catalogAgeDays`. Past 7 days, there is a
+warning: withdrawals made since then aren't in it. The portal signs the catalog again when its content changes, so the
+age is the time since the catalog last changed, at the portal or in the mirror's copy.
+
 ### Customer-installed drivers (CWBA-772)
 
 For connectors whose driver the customer installs (GPL, LGPL or vendor-licensed drivers), on a server, offline or

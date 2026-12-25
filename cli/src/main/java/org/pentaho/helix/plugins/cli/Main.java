@@ -501,7 +501,8 @@ public final class Main {
     }
     Set<String> pending = new HashSet<>();
     places.pending().forEach( c -> pending.add( c.id() ) );
-    WantedSources sources = WantedSources.open( wanted, inst.layout );
+    WantedSources sources = WantedSources.open( wanted, inst.layout,
+      org.pentaho.helix.plugins.catalog.MirrorClient::new, clock );
     sources.warnings().forEach( r::warning );
     // every package the plan would use gets the checks of an install: a bad checksum or signature is a problem
     List<String> warnings = new ArrayList<>();

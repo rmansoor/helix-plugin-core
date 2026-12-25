@@ -24,10 +24,12 @@ import org.pentaho.helix.plugins.version.Version;
  * key. Fields it doesn't know are ignored; a version it can't read is left out, with the reason in
  * {@link #skipped()}.
  *
- * @param signedBy the id of the catalog key that signed it
+ * @param signedBy      the id of the catalog key that signed it
+ * @param contentSha256 a SHA-256 of its {@code plugins} as signed, to tell two catalogs with the same content apart
+ *                      from different ones ({@link CatalogFreshness})
  */
 public record PluginCatalog( int catalogVersion, String generatedAt, String publisher, List<Plugin> plugins,
-                             List<String> skipped, String signedBy ) {
+                             List<String> skipped, String signedBy, String contentSha256 ) {
 
   public static final int VERSION = 1;
   /** Larger catalogs are refused before they are parsed. */
@@ -102,7 +104,17 @@ public record PluginCatalog( int catalogVersion, String generatedAt, String publ
       plugins.add( new Plugin( id, name, kind, license, List.copyOf( entries ) ) );
     }
     return new PluginCatalog( VERSION, root.path( "generatedAt" ).asText( null ),
-      root.path( "publisher" ).asText( null ), List.copyOf( plugins ), List.copyOf( skipped ), by.get() );
+      root.path( "publisher" ).asText( null ), List.copyOf( plugins ), List.copyOf( skipped ), by.get(),
+      contentSha256( root.path( "plugins" ) ) );
+  }
+
+  private static String contentSha256( JsonNode plugins ) {
+    try {
+      return java.util.HexFormat.of().formatHex( java.security.MessageDigest.getInstance( "SHA-256" ).digest(
+        JSON.writeValueAsBytes( plugins ) ) );
+    } catch ( IOException | java.security.NoSuchAlgorithmException e ) {
+      throw new IllegalStateException( e );
+    }
   }
 
   private static Entry entry( String id, String name, String kind, String license, JsonNode v )

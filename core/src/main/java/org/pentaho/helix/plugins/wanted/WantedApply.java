@@ -70,7 +70,7 @@ public final class WantedApply {
     throws IOException {
     Stager stager = new Stager( layout, clock );
     List<Manifest> installed = stager.installed();
-    try ( WantedSources sources = WantedSources.open( wanted, layout ) ) {
+    try ( WantedSources sources = WantedSources.open( wanted, layout, org.pentaho.helix.plugins.catalog.MirrorClient::new, clock ) ) {
       WantedPlan plan = sources.fetch( compute( layout, stager, installed, wanted, sources.available() ) );
       return verify( plan, PluginSettings.trustedKeys( layout ), PluginSettings.allowUnsigned( layout ),
         pdiTarget( kettleLine, installed ) );
@@ -83,7 +83,7 @@ public final class WantedApply {
    */
   public static List<Result> stage( Layout layout, WantedState wanted, String kettleLine, Clock clock )
     throws IOException {
-    try ( WantedSources sources = WantedSources.open( wanted, layout ) ) {
+    try ( WantedSources sources = WantedSources.open( wanted, layout, org.pentaho.helix.plugins.catalog.MirrorClient::new, clock ) ) {
       return stage( layout, wanted, kettleLine, clock, sources );
     }
   }
