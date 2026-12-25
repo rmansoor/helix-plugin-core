@@ -35,7 +35,31 @@ holds. A PDI installation puts the thin jar and helix-plugin-core in `data-integ
 | `cancel <id>` | drops a waiting change | 0, or 2 |
 | `apply` | applies waiting changes now; refused (6) while a process runs from the installation | 0, 1 if one failed, 2 |
 
-`install <id>@<version>` needs the catalog and is refused offline.
+`install <id>[@<version>]` and `upgrade <id>[@<version>]` take the package from the license portal's plugin catalog,
+on an installation linked to the portal: see [The portal's catalog](#the-portals-catalog-cwba-588). Without a link, give the
+`.hpk` file.
+
+### The portal's catalog (CWBA-588)
+
+| Command | What | Exit code |
+|---|---|---|
+| `link --portal <https://portal> --token-file <file>` | links the installation to the license portal with a **server link token** (the portal's API tokens page, "Server link"). The token is copied into `.plugin-manager/portal-link.token`, readable by you only; the file you gave can be deleted | 0 |
+| `unlink` | forgets the link (revoke the token in the portal too) | 0, or 2 when not linked |
+| `available [--beta]` | plugins and updates in the catalog this installation can run, the newer versions it can't run and why, and installed versions the catalog marks **withdrawn** (a warning with the reason) | 0, 2 when nothing is new, 5 when the catalog's signature fails |
+| `install <id>[@<version>]` | downloads the newest version this installation can run (or the one named), checks it is the catalog's (SHA-256), then stages it exactly like a package file: signature, checksums, requirements | 3, 4, 5 |
+| `upgrade <id>[@<version>]` | the same for an installed plugin | 3, 4, 5 |
+
+- Only versions this installation can run are offered: each is checked against the Helix version, the Kettle line,
+  Java, the server's libraries and the plugins installed. Clashes (menus, content types, steps) are checked when the
+  package is staged.
+- Pre-releases are the `beta` channel: offered with `--beta` only. Withdrawn versions are never offered or installed.
+- The catalog is checked before anything is read from it, against `.plugin-manager/catalog-keys.json` (the trusted-keys
+  format). That list ships with the product, apart from `trusted-keys.json` (packages), and holds the portal's catalog
+  key only, never its license key. Without it every catalog is refused (exit 5).
+- The token goes to the portal only. Packages come from short-lived signed links that need no token.
+- The server reads the same files, so the Plugins page and the command line offer the same. Installations without
+  internet keep using package files and bundles.
+- Format of the catalog: the portal's `docs/plugin-catalog.md`.
 
 ### Customer-installed drivers (CWBA-772)
 
@@ -88,6 +112,8 @@ matched or is refused; the rest is applied.
   `error`, `exitCode`.
 - `--yes`: no questions. Without a terminal (or with `--json`), `remove`, `rollback`, `install` and `upgrade` need
   `--yes`. They ask nothing and change nothing otherwise. With `--remove-data` on a terminal, the plugin id must be typed.
+- `--portal <url>` (with `link`): the license portal, `https://` (plain `http://` only to this computer).
+- `--beta`: `available`, `install` and `upgrade` also consider pre-releases.
 - `--kettle-line <X.Y>` (PDI): the Kettle line, when it can't be read from `lib/kettle-core-*.jar`. It is read from the
   jar's `Implementation-Upstream` (the crosswalk builds: `kettle-core-2.1.0.jar` is 10.1), else from the jar name
   (`kettle-core-9.4.0.0-343.jar` is 9.4).
