@@ -16,8 +16,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 import org.pentaho.helix.plugins.sign.TrustedKeys;
 import org.pentaho.helix.plugins.stage.Layout;
+import org.pentaho.helix.plugins.stage.PluginSettings;
 
 /**
  * Where an installation keeps what it needs to read the portal's plugin catalog (CWBA-588), in {@code .plugin-manager/}
@@ -28,7 +31,10 @@ import org.pentaho.helix.plugins.stage.Layout;
  *   <li>{@value #LINK}: the portal the installation is linked to, when and by whom.</li>
  *   <li>{@value #LINK_TOKEN}: the portal's server link token, readable by its owner only.</li>
  * </ul>
- * An installation without a link has no catalog: it keeps using package files and bundles.
+ * An installation can read the catalog from an internal mirror instead (CWBA-568, {@link MirrorClient}):
+ * {@value #MIRROR_SETTING}{@code =https://...} in {@code plugin-manager.properties}. A mirror, when set, is used instead
+ * of the link, and needs no token. An installation with neither has no catalog: it keeps using package files and
+ * bundles.
  */
 public final class CatalogFiles {
   public static final String CATALOG_KEYS = "catalog-keys.json";
@@ -36,6 +42,8 @@ public final class CatalogFiles {
   public static final String LINK_TOKEN = "portal-link.token";
   /** What a portal API token starts with. */
   public static final String TOKEN_PREFIX = "pdil_";
+  /** The setting in {@code plugin-manager.properties} that names a mirror of the catalog. */
+  public static final String MIRROR_SETTING = "catalog-mirror";
   private static final ObjectMapper JSON = new ObjectMapper();
 
   /** The portal an installation is linked to. */
@@ -109,18 +117,55 @@ public final class CatalogFiles {
 
   /** A portal address: https, or http to this computer only; no user info, query or fragment. */
   public static URI portalUri( String text ) throws IOException {
+    return address( text, "portal" );
+  }
+
+  /** A mirror address, by the same rule as a portal address. */
+  public static URI mirrorUri( String text ) throws IOException {
+    return address( text, "mirror" );
+  }
+
+  private static URI address( String text, String what ) throws IOException {
     URI u;
     try {
       u = URI.create( text.trim().replaceAll( "/+$", "" ) );
     } catch ( IllegalArgumentException e ) {
-      throw new IOException( "\"" + text + "\" is not a portal address" );
+      throw new IOException( "\"" + text + "\" is not a " + what + " address" );
     }
     boolean local = "localhost".equals( u.getHost() ) || "127.0.0.1".equals( u.getHost() );
     if ( u.getHost() == null || u.getUserInfo() != null || u.getQuery() != null || u.getFragment() != null
       || !( "https".equals( u.getScheme() ) || ( "http".equals( u.getScheme() ) && local ) ) ) {
-      throw new IOException( "The portal address must be https://host[/path] (http only to this computer): " + text );
+      throw new IOException( "The " + what + " address must be https://host[/path] (http only to this computer): "
+        + text );
     }
     return u;
+  }
+
+  /** The mirror the settings file names, checked; empty when none is set. */
+  public static Optional<URI> mirror( Layout layout ) throws IOException {
+    Optional<String> m = PluginSettings.value( layout, MIRROR_SETTING );
+    if ( m.isEmpty() ) return Optional.empty();
+    try {
+      return Optional.of( mirrorUri( m.get() ) );
+    } catch ( IOException e ) {
+      throw new IOException( PluginSettings.SETTINGS + ": " + MIRROR_SETTING + ": " + e.getMessage() );
+    }
+  }
+
+  /**
+   * Where this installation reads the catalog: the mirror when one is set, else the portal it is linked to; empty with
+   * neither.
+   *
+   * @param portals opens the portal with the link token
+   * @param mirrors opens a mirror
+   */
+  public static Optional<CatalogSource> source( Layout layout, BiFunction<URI, String, ? extends CatalogSource> portals,
+                                                Function<URI, ? extends CatalogSource> mirrors ) throws IOException {
+    Optional<URI> m = mirror( layout );
+    if ( m.isPresent() ) return Optional.of( mirrors.apply( m.get() ) );
+    Optional<Link> link = link( layout );
+    if ( link.isEmpty() ) return Optional.empty();
+    return Optional.of( portals.apply( link.get().portal(), token( layout ) ) );
   }
 
   static String checkToken( String token ) throws IOException {

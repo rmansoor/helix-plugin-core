@@ -117,11 +117,15 @@ final class Bundles {
     return new Made( chosen, List.of() );
   }
 
-  /** The file with its packages: line pointing at the bundle's folder (added when missing). */
+  /**
+   * The file with its packages: line pointing at the bundle's folder (added when missing), and offline: a bundle is
+   * for a site that can't reach a catalog mirror (CWBA-568), so a catalog: line becomes catalog: offline.
+   */
   static String rewritePackages( String yaml ) {
     Pattern line = Pattern.compile( "(?m)^packages:.*$" );
-    return line.matcher( yaml ).find() ? line.matcher( yaml ).replaceFirst( "packages: " + PACKAGES )
-      : "packages: " + PACKAGES + "\n" + yaml;
+    String y = Pattern.compile( "(?m)^catalog:.*$" ).matcher( yaml ).replaceFirst( "catalog: offline" );
+    return line.matcher( y ).find() ? line.matcher( y ).replaceFirst( "packages: " + PACKAGES )
+      : "packages: " + PACKAGES + "\n" + y;
   }
 
   /**

@@ -61,6 +61,45 @@ on an installation linked to the portal: see [The portal's catalog](#the-portals
   internet keep using package files and bundles.
 - Format of the catalog: the portal's `docs/plugin-catalog.md`.
 
+### An internal mirror of the catalog (CWBA-568)
+
+For sites whose servers can't reach the portal but can reach an internal web server. One installation that can reach
+the portal writes a copy of the catalog and its packages to a folder. The web server serves that folder, and the other
+installations read from it.
+
+| Command or setting | What | Exit code |
+|---|---|---|
+| `mirror --out <folder>` | on a linked installation: copies the catalog (byte for byte), its signature and every version that isn't withdrawn into `<folder>`. A package already there with the catalog's SHA-256 isn't downloaded again. Run it again to update the mirror, for example from cron | 0, 1 when a package couldn't be copied, 5 when the catalog's signature fails |
+| `catalog-mirror=https://intranet.example/helix-mirror` in `.plugin-manager/plugin-manager.properties` | `available` and `install <id>` / `upgrade <id>` read the mirror instead of the portal. No link and no token are needed; when both are set, the mirror is used | |
+| `catalog: https://intranet.example/helix-mirror` in plugins.yaml | wanted versions also come from the mirror; see [wanted-state.md](wanted-state.md) | |
+
+The folder:
+
+```
+<folder>/catalog.json        the portal's catalog, unchanged
+<folder>/catalog.json.sig    its signature, as the portal sent it
+<folder>/packages/<file>     each version's package, by the catalog's "file"
+```
+
+- The mirror holds the portal's own signature, so its catalog is checked with the same `catalog-keys.json` as one read
+  from the portal. Every package is checked against the catalog's SHA-256, then staged like any package file: its
+  signature, checksums and requirements. A mirror that changes a package or the catalog is refused (exit 5).
+- No token goes to a mirror, and redirects aren't followed.
+- A mirror address must be https, or http to this computer only. On plain http someone on the network could serve an
+  older signed catalog and hide a withdrawal.
+- Versions withdrawn after a copy stay installable from the mirror until `mirror` runs again. Run it on a schedule.
+
+**Older catalogs are refused.** An old copy of the catalog is still correctly signed, so a mirror, or anyone between
+the installation and the portal, could serve one and hide a withdrawal. Each installation remembers the newest catalog
+it accepted, from the portal or a mirror, in `.plugin-manager/catalog-seen.json`: its signed `generatedAt` and a
+SHA-256 of its plugins. A catalog generated earlier is refused (exit 5, "… before the one this installation already
+read …") unless its plugins are the same. Two portal servers may sign the same content at different times. A catalog
+without `generatedAt` is refused.
+
+**The catalog's age.** `available --json` has `catalogGeneratedAt` and `catalogAgeDays`. Past 7 days, there is a
+warning: withdrawals made since then aren't in it. The portal signs the catalog again when its content changes, so the
+age is the time since the catalog last changed, at the portal or in the mirror's copy.
+
 ### Customer-installed drivers (CWBA-772)
 
 For connectors whose driver the customer installs (GPL, LGPL or vendor-licensed drivers), on a server, offline or

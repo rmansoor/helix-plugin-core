@@ -1,6 +1,7 @@
 package org.pentaho.helix.plugins.wanted;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,6 +12,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.pentaho.helix.plugins.catalog.CatalogFiles;
 import org.pentaho.helix.plugins.version.VersionRange;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -22,17 +24,23 @@ import org.yaml.snakeyaml.error.YAMLException;
  *
  * <pre>
  * packages: /opt/helix/packages      # .hpk files; relative to this file's folder
- * catalog: offline                   # the only value for now; the catalog comes later
+ * catalog: https://mirror.example/helix-plugins   # or offline (the default): see below
  * plugins:
  *   studio-reporting: 1.1.x          # 1.1.x, 1.x, ^1.2.0, ~1.2.0, >=1.0.0 &lt;2.0.0, 1.2.3 or *
  *   helix-sso: { version: 1.1.0, keep-installed: true }
  * remove-others: false               # true: Plugin Manager plugins not listed are removed
  * </pre>
  *
- * {@code keep-installed}: when no package matches, the installed version stays without it counting as a problem.
+ * {@code catalog}: an internal mirror of the portal's plugin catalog (CWBA-568, written by {@code helix-plugins
+ * mirror}). Wanted versions are then also chosen from the mirror's catalog, checked with the installation's catalog
+ * keys, and only the packages a change uses are downloaded. {@code offline}, or no {@code catalog}, uses the packages
+ * folder only.
+ *
+ * <p>{@code keep-installed}: when no package matches, the installed version stays without it counting as a problem.
  * Unknown keys are refused, so a typo doesn't quietly do nothing.
  */
-public record WantedState( Path file, Optional<Path> packages, Map<String, Entry> plugins, boolean removeOthers ) {
+public record WantedState( Path file, Optional<Path> packages, Map<String, Entry> plugins, boolean removeOthers,
+                           Optional<URI> mirror ) {
 
   /** One wanted plugin. */
   public record Entry( String id, VersionRange version, boolean keepInstalled ) { }
@@ -82,8 +90,16 @@ public record WantedState( Path file, Optional<Path> packages, Map<String, Entry
       }
     }
     Object catalog = top.get( "catalog" );
+    Optional<URI> mirror = Optional.empty();
     if ( catalog != null && !"offline".equals( catalog ) ) {
-      throw new Invalid( file + ": catalog can only be 'offline' in this version; give the packages folder" );
+      if ( !( catalog instanceof String c ) || c.isBlank() ) {
+        throw new Invalid( file + ": catalog is offline or the address of a mirror of the plugin catalog" );
+      }
+      try {
+        mirror = Optional.of( CatalogFiles.mirrorUri( c ) );
+      } catch ( IOException e ) {
+        throw new Invalid( file + ": catalog: " + e.getMessage() );
+      }
     }
     Optional<Path> packages = Optional.empty();
     Object pk = top.get( "packages" );
@@ -112,7 +128,7 @@ public record WantedState( Path file, Optional<Path> packages, Map<String, Entry
         plugins.put( id, entry( file, id, e.getValue() ) );
       }
     }
-    return new WantedState( file, packages, Map.copyOf( plugins ), Boolean.TRUE.equals( ro ) );
+    return new WantedState( file, packages, Map.copyOf( plugins ), Boolean.TRUE.equals( ro ), mirror );
   }
 
   private static Entry entry( Path file, String id, Object value ) throws Invalid {

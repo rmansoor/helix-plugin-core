@@ -37,6 +37,7 @@ import org.pentaho.helix.plugins.stage.Stager;
 import org.pentaho.helix.plugins.stage.PackageCheck;
 import org.pentaho.helix.plugins.wanted.WantedApply;
 import org.pentaho.helix.plugins.wanted.WantedPlan;
+import org.pentaho.helix.plugins.wanted.WantedSources;
 import org.pentaho.helix.plugins.wanted.WantedState;
 
 /**
@@ -86,6 +87,9 @@ public final class Main {
     "  available [--beta]          plugins and updates in the portal's catalog this installation can run, and",
     "                              installed versions the catalog marks withdrawn",
     "  install <id>[@<version>]    stage an install from the portal's catalog (also upgrade <id>[@<version>])",
+    "  mirror --out <folder>       copy the portal's catalog and packages into a folder for an internal web server;",
+    "                              installations read it with catalog-mirror=<url> in plugin-manager.properties",
+    "                              (then available and install <id> need no link) or catalog: <url> in plugins.yaml",
     "  driver list                 connectors whose driver you install: state, installed files, who and when",
     "  driver add <id> <file.jar>  check and add a driver you downloaded from its vendor (next start)",
     "  driver replace <id> <jar>   stage a newer driver; the old one is kept for one rollback (next start)",
@@ -267,6 +271,7 @@ public final class Main {
         case "upgrade" -> stageOrFromPortal( inst, r, a, Action.UPGRADE );
         case "link" -> new Catalogs( inst, clock, portals ).link( a, r, who() );
         case "unlink" -> new Catalogs( inst, clock, portals ).unlink( r );
+        case "mirror" -> new Catalogs( inst, clock, portals ).mirror( a, r );
         case "available" -> {
           List<String> warnings = new ArrayList<>();
           int c = new Catalogs( inst, clock, portals ).available( a, r,
@@ -340,7 +345,7 @@ public final class Main {
     String w = a.words.get( 1 );
     if ( w.contains( "@" ) && !w.endsWith( ".hpk" ) ) {
       throw new IllegalArgumentException( w + ": installing by id and version needs the portal's catalog (link the"
-        + " installation first); otherwise give the .hpk file" );
+        + " installation first, or set catalog-mirror); otherwise give the .hpk file" );
     }
     return w;
   }
@@ -453,18 +458,32 @@ public final class Main {
 
   /** What a wanted-state file (CWBA-566) would change here; nothing is changed. */
   private int wantedPlan( Installation inst, Report r, Path file ) throws IOException, Refused {
-    WantedPlan plan = planFor( inst, r, file );
-    if ( !plan.problems().isEmpty() ) {
-      return REQUIREMENT;
+    try ( Planned p = planFor( inst, r, file ) ) {
+      WantedPlan plan = p.plan();
+      if ( !plan.problems().isEmpty() ) {
+        return REQUIREMENT;
+      }
+      if ( plan.changes().isEmpty() ) {
+        r.line( "Everything in " + file.getFileName() + " is in place." );
+        return NOTHING_TO_DO;
+      }
+      return DONE;
     }
-    if ( plan.changes().isEmpty() ) {
-      r.line( "Everything in " + file.getFileName() + " is in place." );
-      return NOTHING_TO_DO;
-    }
-    return DONE;
   }
 
-  private WantedPlan planFor( Installation inst, Report r, Path file ) throws IOException, Refused {
+  /** A plan, and the packages it uses; closing it deletes those downloaded from a catalog mirror. */
+  private record Planned( WantedPlan plan, WantedSources sources ) implements AutoCloseable {
+    @Override
+    public void close() throws IOException {
+      sources.close();
+    }
+  }
+
+  /**
+   * The plan for a wanted-state file, every package checked. With a catalog mirror in the file (CWBA-568), the
+   * packages the changes use are downloaded from it to be checked.
+   */
+  private Planned planFor( Installation inst, Report r, Path file ) throws IOException, Refused {
     WantedState wanted;
     try {
       wanted = WantedState.read( file );
@@ -482,13 +501,22 @@ public final class Main {
     }
     Set<String> pending = new HashSet<>();
     places.pending().forEach( c -> pending.add( c.id() ) );
-    List<WantedPlan.Available> available = wanted.packages().isPresent()
-      ? WantedPlan.scan( wanted.packages().get() ) : List.of();
+    WantedSources sources = WantedSources.open( wanted, inst.layout,
+      org.pentaho.helix.plugins.catalog.MirrorClient::new, clock );
+    sources.warnings().forEach( r::warning );
     // every package the plan would use gets the checks of an install: a bad checksum or signature is a problem
     List<String> warnings = new ArrayList<>();
-    WantedPlan plan = WantedApply.verify( WantedPlan.compute( wanted, installed, builtIn, pending, id -> false,
-      available ), inst.trustedKeys(), inst.allowUnsigned(), p -> inst.target( others( inst, p.manifest().id() ), warnings ) );
+    WantedPlan plan;
+    try {
+      plan = WantedApply.verify( sources.fetch( WantedPlan.compute( wanted, installed, builtIn, pending, id -> false,
+        sources.available() ) ), inst.trustedKeys(), inst.allowUnsigned(),
+        p -> inst.target( others( inst, p.manifest().id() ), warnings ) );
+    } catch ( IOException | RuntimeException e ) {
+      sources.close();
+      throw e;
+    }
     warnings.stream().distinct().forEach( r::warning );
+    wanted.mirror().ifPresent( m -> r.json.put( "mirror", m.toString() ) );
     r.json.put( "file", file.toAbsolutePath().normalize().toString() );
     r.json.put( "removeOthers", wanted.removeOthers() );
     ArrayNode steps = r.json.putArray( "steps" );
@@ -506,7 +534,7 @@ public final class Main {
           : "  (" + st.message() + ")" ) ) );
       }
     }
-    return plan;
+    return new Planned( plan, sources );
   }
 
   /** {@code bundle --for plugins.yaml --out bundle.zip} (CWBA-567). */
@@ -538,7 +566,11 @@ public final class Main {
     Path tmp = Files.createTempDirectory( "helix-bundle-" );
     try {
       Path wanted = Bundles.unpack( Path.of( a.bundle ), tmp.toRealPath() );
-      WantedPlan plan = planFor( inst, r, wanted );
+      WantedPlan plan;
+      // a bundle's plugins.yaml is offline (Bundles.unpack), so nothing was downloaded to keep
+      try ( Planned p = planFor( inst, r, wanted ) ) {
+        plan = p.plan();
+      }
       List<WantedPlan.Step> todo = plan.changes().stream().filter( st -> st.kind() != WantedPlan.Kind.REMOVE )
         .toList();
       if ( plan.changes().size() != todo.size() ) {
@@ -664,12 +696,10 @@ public final class Main {
     try {
       List<String> warnings = new ArrayList<>();
       String id = word.get()[ 0 ];
-      Path file = new Catalogs( inst, clock, portals ).download( a, r, word.get(),
+      Catalogs.Downloaded d = new Catalogs( inst, clock, portals ).download( a, r, word.get(),
         inst.target( others( inst, id ), warnings ), dir );
-      a.file = file.toString();
-      String source = "portal:" + org.pentaho.helix.plugins.catalog.CatalogFiles.link( inst.layout ).orElseThrow()
-        .portal() + " " + file.getFileName();
-      return stage( inst, r, a, action, source );
+      a.file = d.file().toString();
+      return stage( inst, r, a, action, d.source() );
     } finally {
       try ( var files = Files.list( dir ) ) {
         for ( Path p : files.toList() ) {

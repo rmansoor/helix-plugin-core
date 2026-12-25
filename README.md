@@ -14,6 +14,7 @@ What it does, story by story:
 | Stage changes and apply them at the next start: journal, lock, finish after a crash (server and PDI) | CWBA-558, CWDI-361 | [docs/staging.md](docs/staging.md) |
 | `helix-plugins` / `pdi-plugins` command line (offline mode) | CWBA-564, CWDI-360 | [docs/command-line.md](docs/command-line.md) |
 | Read the license portal's signed plugin catalog: link, available plugins and updates this installation can run, withdrawn versions, install from the portal (`org.pentaho.helix.plugins.catalog`) | CWBA-588 | [docs/command-line.md](docs/command-line.md#the-portals-catalog-cwba-588) |
+| Read the catalog from an internal mirror: `mirror --out <folder>`, `catalog-mirror` in the settings file, `catalog:` in plugins.yaml | CWBA-568 | [docs/command-line.md](docs/command-line.md#an-internal-mirror-of-the-catalog-cwba-568) |
 
 Guides (CWBA-592): [administrator guide](docs/admin-guide.md) (install, upgrade, remove and roll back plugins on
 the Plugins page, the command line, plugins.yaml and bundles; every command and exit code) and
