@@ -80,6 +80,12 @@ public final class Main {
     "  apply                       apply waiting changes now; only while nothing runs from the installation",
     "  apply <plugins.yaml>        pdi-plugins: match a wanted-state file now (stage and apply), for a PDI or",
     "                              Carte start-up script; packages get the same checks as any install",
+    "  link --portal <url> --token-file <file>  link the installation to the license portal, with a server link",
+    "                              token from the portal's API tokens page (stored readable by you only)",
+    "  unlink                      forget the portal link",
+    "  available [--beta]          plugins and updates in the portal's catalog this installation can run, and",
+    "                              installed versions the catalog marks withdrawn",
+    "  install <id>[@<version>]    stage an install from the portal's catalog (also upgrade <id>[@<version>])",
     "  driver list                 connectors whose driver you install: state, installed files, who and when",
     "  driver add <id> <file.jar>  check and add a driver you downloaded from its vendor (next start)",
     "  driver replace <id> <jar>   stage a newer driver; the old one is kept for one rollback (next start)",
@@ -104,6 +110,8 @@ public final class Main {
   private final boolean terminal;
   private final BufferedReader in;
   private final Map<String, String> env;
+  /** Opens the portal; replaced in tests. */
+  Catalogs.Portals portals = org.pentaho.helix.plugins.catalog.PortalClient::new;
 
   Main( PrintStream out, PrintStream err, Clock clock, Processes processes, boolean terminal, BufferedReader in ) {
     this( out, err, clock, processes, terminal, in, System.getenv() );
@@ -143,6 +151,8 @@ public final class Main {
     String out;
     String bundle;
     boolean allowHttp;
+    String portal;
+    boolean beta;
     final List<String> words = new ArrayList<>();
   }
 
@@ -159,6 +169,8 @@ public final class Main {
         case "--account" -> a.account = value( argv, ++i, s );
         case "--token-file" -> a.tokenFile = value( argv, ++i, s );
         case "--allow-http" -> a.allowHttp = true;
+        case "--portal" -> a.portal = value( argv, ++i, s );
+        case "--beta" -> a.beta = true;
         case "--for" -> a.forFile = value( argv, ++i, s );
         case "--out" -> a.out = value( argv, ++i, s );
         case "--bundle" -> a.bundle = value( argv, ++i, s );
@@ -251,8 +263,17 @@ public final class Main {
         case "plan" -> a.words.size() > 1 ? wantedPlan( inst, r, Path.of( a.words.get( 1 ) ) ) : status( inst, r, true );
         case "status" -> status( inst, r, false );
         case "verify" -> verify( inst, r, file( a ) );
-        case "install" -> a.bundle != null ? installBundle( inst, r, a ) : stage( inst, r, a, Action.INSTALL );
-        case "upgrade" -> stage( inst, r, a, Action.UPGRADE );
+        case "install" -> a.bundle != null ? installBundle( inst, r, a ) : stageOrFromPortal( inst, r, a, Action.INSTALL );
+        case "upgrade" -> stageOrFromPortal( inst, r, a, Action.UPGRADE );
+        case "link" -> new Catalogs( inst, clock, portals ).link( a, r, who() );
+        case "unlink" -> new Catalogs( inst, clock, portals ).unlink( r );
+        case "available" -> {
+          List<String> warnings = new ArrayList<>();
+          int c = new Catalogs( inst, clock, portals ).available( a, r,
+            inst.target( new Places( inst, clock ).installed(), warnings ) );
+          warnings.forEach( r::warning );
+          yield c;
+        }
         case "remove" -> remove( inst, r, a );
         case "rollback" -> rollback( inst, r, a );
         case "cancel" -> cancel( inst, r, id( a ) );
@@ -318,8 +339,8 @@ public final class Main {
     }
     String w = a.words.get( 1 );
     if ( w.contains( "@" ) && !w.endsWith( ".hpk" ) ) {
-      throw new IllegalArgumentException( w + ": installing by id and version needs the catalog (online mode); "
-        + "offline, give the .hpk file" );
+      throw new IllegalArgumentException( w + ": installing by id and version needs the portal's catalog (link the"
+        + " installation first); otherwise give the .hpk file" );
     }
     return w;
   }
@@ -631,7 +652,35 @@ public final class Main {
     }
   }
 
-  private int stage( Installation inst, Report r, Args a, Action action ) throws IOException,
+  /** {@code install}/{@code upgrade} of a package file, or of {@code <id>[@<version>]} from the portal's catalog. */
+  private int stageOrFromPortal( Installation inst, Report r, Args a, Action action ) throws IOException,
+    PackageRefusedException, Refused {
+    Optional<String[]> word = a.file == null && a.words.size() > 1 ? Catalogs.catalogWord( a.words.get( 1 ) )
+      : Optional.empty();
+    if ( word.isEmpty() ) {
+      return stage( inst, r, a, action, null );
+    }
+    Path dir = Files.createTempDirectory( "helix-plugins-" );
+    try {
+      List<String> warnings = new ArrayList<>();
+      String id = word.get()[ 0 ];
+      Path file = new Catalogs( inst, clock, portals ).download( a, r, word.get(),
+        inst.target( others( inst, id ), warnings ), dir );
+      a.file = file.toString();
+      String source = "portal:" + org.pentaho.helix.plugins.catalog.CatalogFiles.link( inst.layout ).orElseThrow()
+        .portal() + " " + file.getFileName();
+      return stage( inst, r, a, action, source );
+    } finally {
+      try ( var files = Files.list( dir ) ) {
+        for ( Path p : files.toList() ) {
+          Files.deleteIfExists( p );
+        }
+      }
+      Files.deleteIfExists( dir );
+    }
+  }
+
+  private int stage( Installation inst, Report r, Args a, Action action, String source ) throws IOException,
     PackageRefusedException, Refused {
     try ( PluginPackage pkg = checked( inst, r, file( a ) ) ) {
       Manifest m = pkg.manifest();
@@ -642,7 +691,7 @@ public final class Main {
       }
       String change = current.map( c -> c.version() + " -> " + m.version() ).orElse( "new, " + m.version() );
       confirm( a, action.json() + " " + m.id() + " (" + change + ") at the next start?" );
-      Stager.Staged s = places.stage( pkg, r.verified, action, who(), "file:"
+      Stager.Staged s = places.stage( pkg, r.verified, action, who(), source != null ? source : "file:"
         + Path.of( file( a ) ).toAbsolutePath().normalize() );
       r.json.put( "staged", action.json() );
       r.line( "Staged: " + action.json() + " " + s.id() + " " + s.version() + ". It applies at the next start"
