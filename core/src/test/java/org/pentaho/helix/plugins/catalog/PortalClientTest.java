@@ -44,6 +44,7 @@ class PortalClientTest {
   byte[] signature;
   byte[] pkg = "package bytes".getBytes( StandardCharsets.UTF_8 );
   int catalogStatus = 200;
+  int signedStatus = 200;
 
   @BeforeEach
   void start() throws Exception {
@@ -62,6 +63,7 @@ class PortalClientTest {
       } else if ( path.equals( "/api/v1/plugins/packages/71" ) ) {
         body = ( "{\"url\":\"" + base + "/signed/71\"}" ).getBytes( StandardCharsets.UTF_8 );
       } else if ( path.equals( "/signed/71" ) ) {
+        status = signedStatus;
         body = pkg;
       } else {
         status = 404;
@@ -112,9 +114,14 @@ class PortalClientTest {
       1 << 20 ) );
     assertEquals( Reason.BAD_CHECKSUM, bad.refusals().get( 0 ).reason() );
     assertFalse( Files.exists( other ) );
-    // too large
+    // too large: refused, and the partial file is deleted
     assertEquals( Reason.TOO_LARGE, assertThrows( PackageRefusedException.class,
       () -> client.download( e, dir.resolve( "big.hpk" ), 4 ) ).refusals().get( 0 ).reason() );
+    assertFalse( Files.exists( dir.resolve( "big.hpk" ) ) );
+    // the download host answers an error: nothing stays behind either
+    signedStatus = 500;
+    assertThrows( IOException.class, () -> client.download( e, dir.resolve( "failed.hpk" ), 1 << 20 ) );
+    assertFalse( Files.exists( dir.resolve( "failed.hpk" ) ) );
   }
 
   @Test

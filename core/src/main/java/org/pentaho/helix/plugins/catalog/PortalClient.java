@@ -87,6 +87,7 @@ public final class PortalClient {
     } catch ( NoSuchAlgorithmException e ) {
       throw new IllegalStateException( e );
     }
+    boolean complete = false;
     try ( InputStream in = d.body(); OutputStream out = Files.newOutputStream( target ) ) {
       if ( d.statusCode() != 200 ) throw new IOException( "The package download answered HTTP " + d.statusCode() );
       byte[] buffer = new byte[ 65536 ];
@@ -100,6 +101,10 @@ public final class PortalClient {
         digest.update( buffer, 0, n );
         out.write( buffer, 0, n );
       }
+      complete = true;
+    } finally {
+      // a partial or refused download never stays behind
+      if ( !complete ) Files.deleteIfExists( target );
     }
     String sha = HexFormat.of().formatHex( digest.digest() );
     if ( !sha.equals( entry.sha256() ) ) {
