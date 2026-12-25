@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -122,7 +123,7 @@ class WantedPlanTest {
     assertFalse( wanted( "" ).removeOthers() );
     for ( String bad : new String[] { "plugin:\n  a: 1.0.0\n", "plugins:\n  Bad_Id: 1.0.0\n",
       "plugins:\n  ab: 1.2\n", "plugins:\n  ab: { version: 1.0.0, keep: true }\n", "plugins:\n  ab: not-a-range\n",
-      "catalog: https://example.com/catalog.json\n", "remove-others: yes please\n", "plugins: [a, b]\n",
+      "catalog: http://example.com/mirror\n", "catalog: 5\n", "catalog: https://u:p@example.com/m\n", "remove-others: yes please\n", "plugins: [a, b]\n",
       "plugins:\n  ab: 1.0.0\n  ab: 2.0.0\n", "a: &a [*a]\n", "- just\n- a list\n" } ) {
       assertThrows( WantedState.Invalid.class, () -> wanted( bad ), bad );
     }
@@ -134,5 +135,11 @@ class WantedPlanTest {
     assertFalse( ok.plugins().get( "cd" ).version().contains( "2.0.0" ) );
     assertTrue( ok.plugins().get( "ef" ).version().contains( "9.9.9" ) );
     assertTrue( ok.removeOthers() );
+    assertTrue( ok.mirror().isEmpty() );
+    // CWBA-568: a mirror of the plugin catalog, by the portal address rule (https, http only to this computer)
+    assertEquals( URI.create( "https://mirror.example/helix" ), wanted( "catalog: https://mirror.example/helix/\n" )
+      .mirror().orElseThrow() );
+    assertEquals( URI.create( "http://localhost:8099/m" ), wanted( "catalog: http://localhost:8099/m\n" ).mirror()
+      .orElseThrow() );
   }
 }

@@ -8,7 +8,7 @@ anything.
 
 ```yaml
 packages: /opt/helix/packages        # folder of .hpk files; relative paths are from this file's folder
-catalog: offline                     # optional; the only value for now (the catalog comes later)
+catalog: offline                     # optional: offline (the default) or a catalog mirror, see below
 plugins:
   studio-reporting: 1.1.x            # 1.1.x, 1.x, ^1.2.0, ~1.2.0, ">=1.0.0 <2.0.0", "1.2.3" or "*"
   helix-tray: "1.1.2"
@@ -33,6 +33,20 @@ remove-others: false                 # the default
 - **`keep-installed: true`:** when no package matches the range, the installed version stays and it doesn't count as
   a problem.
 - **Package checks:** every package is checked as for any other install: signature, checksums and requirements.
+
+## Packages from a catalog mirror (CWBA-568)
+
+`catalog: https://intranet.example/helix-mirror` names an internal mirror of the portal's plugin catalog, written by
+`helix-plugins mirror --out <folder>` (see [command-line.md](command-line.md#an-internal-mirror-of-the-catalog-cwba-568)).
+Wanted versions are then chosen from the mirror's catalog as well as from `packages:`:
+
+- The mirror's catalog is checked with the installation's `catalog-keys.json`. Withdrawn versions aren't used.
+- Only the packages that an install or upgrade picks are downloaded. Each is checked against the catalog's SHA-256 and
+  then like any other package. The downloads are deleted afterwards.
+- When the same version is in both, the package in `packages:` is used.
+- If the mirror can't be read, the plugins only it could supply are problems, and each says why. The rest goes ahead,
+  and the server still starts.
+- A bundle (`bundle --for`) is for a site without a mirror, so its plugins.yaml says `catalog: offline`.
 
 ## When something can't be done
 

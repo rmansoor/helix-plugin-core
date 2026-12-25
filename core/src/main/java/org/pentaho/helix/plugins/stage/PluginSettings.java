@@ -39,15 +39,21 @@ public final class PluginSettings {
 
   /** {@code allow-unsigned} from the settings file; false when there is none. */
   public static boolean allowUnsigned( Layout layout ) throws IOException {
+    return Boolean.parseBoolean( value( layout, "allow-unsigned" ).orElse( "false" ) );
+  }
+
+  /** One setting from the settings file, trimmed; empty when the file or the setting is missing or blank. */
+  public static Optional<String> value( Layout layout, String key ) throws IOException {
     Path f = layout.root().resolve( SETTINGS );
     if ( !Files.isRegularFile( f ) ) {
-      return false;
+      return Optional.empty();
     }
     Properties p = new Properties();
     try ( InputStream in = Files.newInputStream( f ) ) {
       p.load( in );
     }
-    return Boolean.parseBoolean( p.getProperty( "allow-unsigned", "false" ).trim() );
+    String v = p.getProperty( key );
+    return v == null || v.isBlank() ? Optional.empty() : Optional.of( v.trim() );
   }
 
   /**

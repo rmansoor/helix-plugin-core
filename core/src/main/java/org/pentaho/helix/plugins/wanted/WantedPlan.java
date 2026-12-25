@@ -165,7 +165,7 @@ public final class WantedPlan {
             + "; the installed " + current.version() + " is kept (keep-installed)" ) );
         } else {
           steps.add( new Step( Kind.PROBLEM, id, version( current ), null, null, "no package of " + id + " in "
-            + e.version() + wanted.packages().map( p -> " in " + p ).orElse( " (no packages folder given)" ) ) );
+            + e.version() + where( wanted ) ) );
         }
         continue;
       }
@@ -219,6 +219,14 @@ public final class WantedPlan {
     } catch ( IllegalArgumentException e ) {
       return null;
     }
+  }
+
+  /** Where packages were looked for, for the "no package" problem. */
+  private static String where( WantedState wanted ) {
+    List<String> places = new ArrayList<>();
+    wanted.packages().ifPresent( p -> places.add( p.toString() ) );
+    wanted.mirror().ifPresent( m -> places.add( "the mirror " + m ) );
+    return places.isEmpty() ? " (no packages folder or catalog mirror given)" : " in " + String.join( " or ", places );
   }
 
   private static String version( Manifest m ) {

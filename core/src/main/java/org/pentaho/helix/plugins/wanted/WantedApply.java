@@ -70,9 +70,11 @@ public final class WantedApply {
     throws IOException {
     Stager stager = new Stager( layout, clock );
     List<Manifest> installed = stager.installed();
-    WantedPlan plan = compute( layout, stager, installed, wanted );
-    return verify( plan, PluginSettings.trustedKeys( layout ), PluginSettings.allowUnsigned( layout ),
-      pdiTarget( kettleLine, installed ) );
+    try ( WantedSources sources = WantedSources.open( wanted, layout ) ) {
+      WantedPlan plan = sources.fetch( compute( layout, stager, installed, wanted, sources.available() ) );
+      return verify( plan, PluginSettings.trustedKeys( layout ), PluginSettings.allowUnsigned( layout ),
+        pdiTarget( kettleLine, installed ) );
+    }
   }
 
   /**
@@ -81,9 +83,17 @@ public final class WantedApply {
    */
   public static List<Result> stage( Layout layout, WantedState wanted, String kettleLine, Clock clock )
     throws IOException {
+    try ( WantedSources sources = WantedSources.open( wanted, layout ) ) {
+      return stage( layout, wanted, kettleLine, clock, sources );
+    }
+  }
+
+  /** As {@link #stage(Layout, WantedState, String, Clock)}, with the packages from {@code sources}. */
+  public static List<Result> stage( Layout layout, WantedState wanted, String kettleLine, Clock clock,
+                                    WantedSources sources ) throws IOException {
     Stager stager = new Stager( layout, clock );
     List<Manifest> installed = stager.installed();
-    WantedPlan plan = compute( layout, stager, installed, wanted );
+    WantedPlan plan = sources.fetch( compute( layout, stager, installed, wanted, sources.available() ) );
     TrustedKeys trusted = PluginSettings.trustedKeys( layout );
     boolean allowUnsigned = PluginSettings.allowUnsigned( layout );
     PackageCheck.TargetFor targetFor = pdiTarget( kettleLine, installed );
@@ -94,7 +104,7 @@ public final class WantedApply {
           case INSTALL, UPGRADE -> {
             try ( PackageCheck.Checked c = check( s, trusted, allowUnsigned, targetFor ) ) {
               Stager.Staged st = stager.stage( c.pkg(), c.verified(), s.kind() == WantedPlan.Kind.INSTALL
-                ? Action.INSTALL : Action.UPGRADE, USER, "plugins.yaml:" + s.pkg() );
+                ? Action.INSTALL : Action.UPGRADE, USER, "plugins.yaml:" + sources.source( s.pkg() ) );
               out.add( new Result( s.kind(), s.id(), s.from(), s.to(), null, st.sha256(), st.signedBy() ) );
             }
           }
@@ -112,8 +122,8 @@ public final class WantedApply {
   }
 
   /** The plan for one folder: the Plugin Manager's plugins there, the others (built in) and what is waiting. */
-  private static WantedPlan compute( Layout layout, Stager stager, List<Manifest> installed, WantedState wanted )
-    throws IOException {
+  private static WantedPlan compute( Layout layout, Stager stager, List<Manifest> installed, WantedState wanted,
+                                     List<WantedPlan.Available> available ) throws IOException {
     Set<String> managed = new HashSet<>();
     installed.forEach( m -> managed.add( layout.folderName( m ) ) );
     Set<String> builtIn = new HashSet<>();
@@ -123,8 +133,6 @@ public final class WantedApply {
           .filter( n -> !n.startsWith( "." ) && !managed.contains( n ) ).forEach( builtIn::add );
       }
     }
-    List<WantedPlan.Available> available = wanted.packages().isPresent()
-      ? WantedPlan.scan( wanted.packages().get() ) : List.of();
     return WantedPlan.compute( wanted, installed, builtIn, stager.pending(), id -> false, available );
   }
 
