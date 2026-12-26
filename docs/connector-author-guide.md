@@ -110,6 +110,10 @@ the points that matter most when you write one:
 - `open(settings, secrets, context)` gives one `ConnectorSession` per connection. Read non-secret settings with
   `settings.required(name)` / `get(name)`; ask `SecretResolver` for a secret only when you need it, and keep it no
   longer than that.
+- A connector that reads and writes files in cloud storage takes a `vfs-connection` property and uses
+  `context.files()` (`ConnectorFiles`, CWBA-652) instead of its own storage client and credentials. Check paths you
+  build with `ConnectorFiles.checkedPath`, keep temporary copies in a folder of the session's own, and test with the
+  kit's `LocalFiles` (override `files()` in your kit test).
 - Respect `context.timeout()` on every call to the source, and `context.maxRows()` on reads. A call that runs out of
   time stops with reason `TIMEOUT`.
 - Map the source's types to the ten `PortableType`s. When a value doesn't fit, prefer the wider type (`decimal` over

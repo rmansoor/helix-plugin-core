@@ -219,7 +219,7 @@
       "properties": {
         "name": { "$ref": "#/$defs/propertyName" },
         "label": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "type": { "enum": ["string", "int", "bool", "enum", "file", "text"] },
+        "type": { "enum": ["string", "int", "bool", "enum", "file", "text", "vfs-connection"] },
         "required": { "type": "boolean" },
         "default": { "type": ["string", "integer", "boolean"] },
         "secret": {

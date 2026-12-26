@@ -42,7 +42,12 @@ public record ConnectorDescriptor(
     }
   }
 
-  public enum PropertyType { STRING, INT, BOOL, ENUM, FILE, TEXT }
+  /**
+   * A property's type. {@code VFS_CONNECTION} ({@code vfs-connection} in JSON, CWBA-652) holds the id of one of the
+   * server's VFS connections, chosen from those the user may use; the host gives the connector that connection's files
+   * ({@code ConnectorContext.files()}).
+   */
+  public enum PropertyType { STRING, INT, BOOL, ENUM, FILE, TEXT, VFS_CONNECTION }
 
   /** A JDBC connector: the driver class, the URL it builds and the URL prefixes it may be given. */
   public record Jdbc( String driverClass, String urlTemplate, List<String> urlPrefixes, String kettleType,

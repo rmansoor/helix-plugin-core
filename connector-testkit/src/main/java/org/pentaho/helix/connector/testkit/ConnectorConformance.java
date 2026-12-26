@@ -150,6 +150,14 @@ public abstract class ConnectorConformance {
     return descriptor.secretProperties().isEmpty() ? null : descriptor.secretProperties().get( 0 );
   }
 
+  /**
+   * The files a native connector with a {@code vfs-connection} property gets in its context (CWBA-652), such as a
+   * {@link LocalFiles} over a test folder; null for none.
+   */
+  protected org.pentaho.helix.connector.spi.ConnectorFiles files() {
+    return null;
+  }
+
   /** The timeout native connectors get in their context, and the time a JDBC connection may take to fail. */
   protected Duration timeout() {
     return Duration.ofSeconds( 5 );
@@ -257,7 +265,9 @@ public abstract class ConnectorConformance {
       settings.forEach( ( k, v ) -> ( secretNames().contains( k ) ? secret : plain ).put( k, v ) );
       SourceConnector sc = connector.source().orElseThrow( () -> new AssertionError( "the native connector made no "
         + "source" ) );
-      s = new NativeSource( sc, plain, secret, ConnectorContext.of( timeout() ) );
+      org.pentaho.helix.connector.spi.ConnectorFiles files = files();
+      s = new NativeSource( sc, plain, secret, files == null ? ConnectorContext.of( timeout() )
+        : ConnectorContext.of( timeout(), files ) );
     }
     open.add( s );
     return s;
