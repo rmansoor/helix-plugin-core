@@ -200,6 +200,36 @@ class ConnectorSchemaTest {
     refused( "mongodb", d -> d.withArray( "properties" ).add( vfs.get().put( "type", "vfs_connection" ) ) );
   }
 
+  /** CWBA-1061: a server-choice lists the names in one of this connector's own server settings, never a secret. */
+  @Test
+  void aServerChoiceNamesOneOfThisConnectorsServerSettings() throws Exception {
+    java.util.function.Supplier<ObjectNode> choice = () -> {
+      ObjectNode p = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
+      p.put( "name", "endpoint" ).put( "label", "Endpoint" ).put( "type", "server-choice" )
+        .put( "choicesFrom", "helix.postgresql.endpoints" ).put( "default", "main" );
+      return p;
+    };
+    ObjectNode ok = example( "postgresql" );
+    ok.withArray( "properties" ).add( choice.get() );
+    assertEquals( Set.of(), schema.validate( ok ) );
+    ConnectorDescriptor.Property p = read( ok ).property( "endpoint" ).orElseThrow();
+    assertEquals( ConnectorDescriptor.PropertyType.SERVER_CHOICE, p.type() );
+    assertEquals( "helix.postgresql.endpoints", p.choicesFrom() );
+    refused( "postgresql", d -> d.withArray( "properties" ).add( choice.get().without( "choicesFrom" ) ) );
+    refused( "postgresql", d -> {
+      ObjectNode secret = choice.get();
+      secret.remove( "default" );
+      d.withArray( "properties" ).add( secret.put( "secret", true ) );
+    } );
+    refused( "postgresql", d -> d.withArray( "properties" ).add( choice.get().put( "type", "string" ) ) );
+    refused( "postgresql", d -> d.withArray( "properties" ).add( choice.get().put( "choicesFrom", "java.home" ) ) );
+    refused( "postgresql", d -> d.withArray( "properties" ).add( choice.get().put( "choicesFrom", "helix.postgresql" ) ) );
+    refused( "postgresql", d -> d.withArray( "properties" ).add( choice.get().put( "choicesFrom", "helix.postgresql.a.b" ) ) );
+    // another connector's setting, or a default that isn't a name: only the reader can tell
+    readerOnly( "postgresql", d -> d.withArray( "properties" ).add( choice.get().put( "choicesFrom", "helix.duckdb.s3Endpoints" ) ) );
+    readerOnly( "postgresql", d -> d.withArray( "properties" ).add( choice.get().put( "default", "https://x" ) ) );
+  }
+
   @Test
   void authNamesKnownMethodsAndProperties() throws Exception {
     refused( "postgresql", d -> ( (ObjectNode) d.withArray( "auth" ).get( 0 ) ).put( "id", "magic" ) );

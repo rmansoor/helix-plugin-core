@@ -47,6 +47,8 @@ public final class ConnectorReader {
 
   static final Pattern CLASS_NAME = Pattern.compile( "^[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)+$" );
   static final Pattern PROPERTY_NAME = Pattern.compile( "^[A-Za-z][A-Za-z0-9_.-]{0,63}$" );
+  /** A server-choice's server setting: {@code helix.<connector id>.<name>} (the id is checked separately). */
+  static final Pattern CHOICES_FROM = Pattern.compile( "^helix\\.[a-z][a-z0-9-]{1,63}\\.[A-Za-z][A-Za-z0-9]{0,63}$" );
   static final Pattern URL_TEMPLATE = Pattern.compile( "^jdbc:[^\\s]+$" );
   static final Pattern URL_PREFIX = Pattern.compile( "^jdbc:[a-z0-9][a-z0-9:._-]*:$" );
   static final Pattern TYPE_ID = Pattern.compile( "^[A-Za-z0-9][A-Za-z0-9/_-]{0,63}$" );
@@ -138,6 +140,13 @@ public final class ConnectorReader {
     }
     if ( vfs > 0 && kind != Kind.NATIVE ) {
       c.fail( "a vfs-connection property is for native connectors only (kind native)" );
+    }
+    // CWBA-1061: a connector reads only its own server settings (helix.<id>.*), never another's or the platform's
+    for ( Property p : properties ) {
+      if ( p.choicesFrom() != null && id != null && !p.choicesFrom().startsWith( "helix." + id + "." ) ) {
+        c.fail( "properties[" + p.name() + "].choicesFrom must be one of this connector's settings, helix." + id
+          + ".<name>, not " + p.choicesFrom() );
+      }
     }
 
     Jdbc jdbc = null;
@@ -240,7 +249,7 @@ public final class ConnectorReader {
 
   private static Property property( JsonCheck c, JsonNode n, Set<String> names ) {
     c.only( n, "properties[].", "name", "label", "type", "required", "default", "secret", "values", "group", "showWhen",
-      "help" );
+      "help", "choicesFrom" );
     String pname = c.text( n, "name", PROPERTY_NAME, true );
     String at = "properties[" + pname + "]";
     if ( pname != null && !names.add( pname ) ) {
@@ -310,7 +319,18 @@ public final class ConnectorReader {
       }
     }
     String help = c.text( n, "help", 0, 500, false );
-    return new Property( pname, label, type, required, def, secret, values, group, showWhen, help );
+    // CWBA-1061: the choices of a server-choice come from a server setting; checked against the id by the caller
+    String choicesFrom = c.text( n, "choicesFrom", CHOICES_FROM, type == PropertyType.SERVER_CHOICE );
+    if ( type != null && type != PropertyType.SERVER_CHOICE && n.has( "choicesFrom" ) ) {
+      c.fail( at + " has choicesFrom but is not a server-choice" );
+    }
+    if ( type == PropertyType.SERVER_CHOICE && secret ) {
+      c.fail( at + " is a server-choice: it holds a name the administrator lists, so it can't be secret" );
+    }
+    if ( type == PropertyType.SERVER_CHOICE && def instanceof String s && !ServerChoices.NAME.matcher( s ).matches() ) {
+      c.fail( at + ".default isn't a name (letters, digits, _ and -, up to 40)" );
+    }
+    return new Property( pname, label, type, required, def, secret, values, group, showWhen, help, choicesFrom );
   }
 
   private static Driver driver( JsonCheck c, JsonNode d ) {

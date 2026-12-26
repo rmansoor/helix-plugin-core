@@ -219,7 +219,7 @@
       "properties": {
         "name": { "$ref": "#/$defs/propertyName" },
         "label": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "type": { "enum": ["string", "int", "bool", "enum", "file", "text", "vfs-connection"] },
+        "type": { "enum": ["string", "int", "bool", "enum", "file", "text", "vfs-connection", "server-choice"] },
         "required": { "type": "boolean" },
         "default": { "type": ["string", "integer", "boolean"] },
         "secret": {
@@ -248,7 +248,12 @@
             }
           }
         },
-        "help": { "type": "string", "maxLength": 500 }
+        "help": { "type": "string", "maxLength": 500 },
+        "choicesFrom": {
+          "description": "A server-choice's choices: the server setting (Java system property helix.<connector id>.<name>) whose comma-separated names (name=value, or name) the form lists. Only the names are shown. The reader checks it is this connector's own setting.",
+          "type": "string",
+          "pattern": "^helix\\.[a-z][a-z0-9-]{1,63}\\.[A-Za-z][A-Za-z0-9]{0,63}$"
+        }
       },
       "allOf": [
         {
@@ -259,6 +264,11 @@
         {
           "if": { "properties": { "secret": { "const": true } }, "required": ["secret"] },
           "then": { "not": { "required": ["default"] } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "server-choice" } }, "required": ["type"] },
+          "then": { "required": ["choicesFrom"], "not": { "properties": { "secret": { "const": true } }, "required": ["secret"] } },
+          "else": { "not": { "required": ["choicesFrom"] } }
         }
       ]
     }
