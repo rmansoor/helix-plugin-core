@@ -29,5 +29,24 @@ the Confluence page "Engine plugins: Reporting, Analysis and Pipelines as instal
 Failures are `ReportingException` with an HTTP status (400 refused request, 403 denied, 404 not found, 500 other);
 a missing runtime plugin is `ReportingUnavailableException` (503).
 
-The interface is added first and no caller uses it yet; the callers are switched in CWBA-876 and the runtime plugin
-implements it in CWBA-877.
+The report importer calls `describe` since CWBA-876 (the server's own implementation answers `render` and `parameters`
+with status 501); the runtime plugin implements all calls in CWBA-877.
+
+## Pipelines (CWBA-883): `org.pentaho.helix.engines.pipelines`
+
+The part of the Pipelines engine that the server itself needs: scheduled pipeline submission, run status, and a
+transformation used as a data set. Code that only needs the engine's base layer (database definitions, encryption, the
+virtual file system, the metastore) keeps using that library, which stays in the server.
+
+| Call | What it does |
+|---|---|
+| `engineVersion()` | the engine's version |
+| `describe( InputStream )` | kind (transformation or job), name, description, named parameters and step plugin ids of a pipeline file, without running it |
+| `submit( RunRequest )` | starts a run (a repository path or a file's bytes, parameters, variables, log level) and returns a `RunHandle` at once |
+| `status( runId )` | `RunStatus`: state (WAITING, RUNNING, FINISHED, FAILED, STOPPED), times, per-step row counts, the first error |
+| `stop( runId )` | asks a run to stop |
+| `log( runId, fromLine, maxLines )` | a `LogPage`; ask again with `nextLine` to follow a run |
+| `dataset( DatasetRequest )` | runs a transformation and returns the rows of its output step as a `RowPage`, up to a limit |
+
+Failures are `PipelineException` with an HTTP status (400 refused, 403 denied, 404 unknown pipeline or run, 409 wrong
+state, 500 other); a missing runtime plugin is `PipelineUnavailableException` (503).

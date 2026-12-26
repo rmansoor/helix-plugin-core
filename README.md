@@ -16,7 +16,7 @@ What it does, story by story:
 | Read the license portal's signed plugin catalog: link, available plugins and updates this installation can run, withdrawn versions, install from the portal (`org.pentaho.helix.plugins.catalog`) | CWBA-588 | [docs/command-line.md](docs/command-line.md#the-portals-catalog-cwba-588) |
 | Read the catalog from an internal mirror: `mirror --out <folder>`, `catalog-mirror` in the settings file, `catalog:` in plugins.yaml | CWBA-568 | [docs/command-line.md](docs/command-line.md#an-internal-mirror-of-the-catalog-cwba-568) |
 
-Engine service interfaces: the Reporting engine's `ReportingService` and its types (`org.pentaho.helix.engines.reporting`), JDK types only: [docs/engine-services.md](docs/engine-services.md) (CWBA-875).
+Engine service interfaces: the Reporting engine's `ReportingService` (`org.pentaho.helix.engines.reporting`, CWBA-875) and the Pipelines engine's `PipelineService` (`org.pentaho.helix.engines.pipelines`, CWBA-883), JDK types only: [docs/engine-services.md](docs/engine-services.md).
 
 Guides (CWBA-592): [administrator guide](docs/admin-guide.md) (install, upgrade, remove and roll back plugins on
 the Plugins page, the command line, plugins.yaml and bundles; every command and exit code) and
