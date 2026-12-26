@@ -54,7 +54,7 @@ doesn't name, and, on top:
 | `driver.files`, `driver.accepted`, `driver.downloadUrl` | For `customer`: the file names the customer supplies (`*` for any characters), which builds load (`versions`, a version range of up to four numbers, and/or `sha256` checksums), and the vendor's page, shown to the administrator. **The server never downloads a driver.** |
 | `driver.name`, `driver.className`, `driver.licence`, `driver.licenceUrl` | For `customer` (CWBA-772): the driver's name, the driver class that must be in the supplied jars (checked before the jar is kept), and its licence as the vendor publishes it, with the vendor's licence page. Name and licence are shown to the administrator and copied into the install record; the licence never decides anything. |
 | `driver.nativeCode` | `true` when the driver loads a native library that holds its classes for good (DuckDB): the server keeps one copy of its class loader and reuses it when the connector loads again. |
-| `properties[]` | The connection form, in order: `name`, `label`, `type` (`string`, `int`, `bool`, `enum`, `file`, `text`), `required`, `default`, `secret`, `values` (enum only), `group` (`basic`, `auth`, `advanced`), `showWhen` (`property` and the values it must `equals`), `help`. A `secret` property is stored encrypted with the server's key, is write-only and is never logged; it has no default. |
+| `properties[]` | The connection form, in order: `name`, `label`, `type` (`string`, `int`, `bool`, `enum`, `file`, `text`, `vfs-connection`), `required`, `default`, `secret`, `values` (enum only), `group` (`basic`, `auth`, `advanced`), `showWhen` (`property` and the values it must `equals`), `help`. A `secret` property is stored encrypted with the server's key, is write-only and is never logged; it has no default. |
 | `auth[]` | Sign-in methods: `id` (`none`, `password`, `key-pair`, `oauth-client-credentials`, `oauth-user`, `iam`, `cloud-identity`, `token`, `kerberos`), `label`, and the `properties` it uses. |
 | `capabilities` | Any of `read`, `write`, `replace`, `upsert`, `bulk-load`, `pushdown`, `browse`, `sql`, `test`, `transactions`; `read` or `write` is required. Helix offers only what is listed. |
 | `limits` | Defaults an administrator may lower: `connectTimeoutSeconds` (1–600), `queryTimeoutSeconds` (1–86400), `fetchSize`, `maxPoolSize` (1–1000). |
@@ -121,7 +121,16 @@ instance per loaded connector, in the connector's own class loader (`ConnectorRe
 
 - `SourceConnector.open(settings, secrets, context)` gives a `ConnectorSession` for one connection. Settings are the
   descriptor's non-secret properties; secrets come from `SecretResolver` only when asked; `ConnectorContext` gives the
-  timeout and a row cap.
+  timeout, a row cap and, for a connector with a `vfs-connection` property, the files of that VFS connection
+  (`files()`, below).
+- `vfs-connection` (CWBA-652): a property holding the id of one of the server's VFS connections, picked in the form
+  from those the user may use. A descriptor has at most one, only with `kind: native`, never secret and with no
+  default. The host gives the connector `ConnectorContext.files()`, a `ConnectorFiles` bound to that one VFS connection
+  and to the acting user (the schedule's owner for a scheduled run): `list`, `stat`, `read`, `write` and `delete`, with
+  paths relative to the connection's root (`ConnectorFiles.checkedPath` is the rule hosts apply). READ and WRITE
+  access are checked by the host on every call; the connector never sees a cloud credential and can't name another
+  VFS connection. `files()` is empty on a host without VFS connections and, in Helix 1.1, on Tray and Carte workers
+  (CWBA-1059).
 - `ConnectorSession`: `test()`, `namespaces()`, `tables(namespace)`, `describe(table)`, `read(table, request)` and, for
   connectors with the `write` capability, `write(table, request, rows)`. A `WriteRequest` holds the mode (`APPEND`,
   `REPLACE` or `UPSERT`) and, for `UPSERT` only, the key columns rows are matched on; UPSERT without keys, or keys with

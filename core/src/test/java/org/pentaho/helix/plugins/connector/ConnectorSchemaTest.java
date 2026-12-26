@@ -178,6 +178,28 @@ class ConnectorSchemaTest {
       .put( "property", "sslrootcert" ) );
   }
 
+  /** CWBA-652: a vfs-connection property, one at most, on a native connector, never secret, with no default. */
+  @Test
+  void aVfsConnectionPropertyIsOneOnANativeConnector() throws Exception {
+    java.util.function.Supplier<ObjectNode> vfs = () -> {
+      ObjectNode p = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
+      p.put( "name", "storage" ).put( "label", "Storage" ).put( "type", "vfs-connection" ).put( "required", true );
+      return p;
+    };
+    ObjectNode ok = example( "mongodb" );
+    ok.withArray( "properties" ).add( vfs.get() );
+    assertEquals( Set.of(), schema.validate( ok ) );
+    assertEquals( ConnectorDescriptor.PropertyType.VFS_CONNECTION, read( ok ).property( "storage" ).orElseThrow().type() );
+    readerOnly( "mongodb", d -> {
+      d.withArray( "properties" ).add( vfs.get() );
+      d.withArray( "properties" ).add( vfs.get().put( "name", "other" ) );
+    } );
+    readerOnly( "postgresql", d -> d.withArray( "properties" ).add( vfs.get() ) );
+    readerOnly( "mongodb", d -> d.withArray( "properties" ).add( vfs.get().put( "secret", true ) ) );
+    readerOnly( "mongodb", d -> d.withArray( "properties" ).add( vfs.get().put( "default", "abc" ) ) );
+    refused( "mongodb", d -> d.withArray( "properties" ).add( vfs.get().put( "type", "vfs_connection" ) ) );
+  }
+
   @Test
   void authNamesKnownMethodsAndProperties() throws Exception {
     refused( "postgresql", d -> ( (ObjectNode) d.withArray( "auth" ).get( 0 ) ).put( "id", "magic" ) );

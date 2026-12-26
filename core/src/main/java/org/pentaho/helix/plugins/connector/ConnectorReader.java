@@ -131,6 +131,14 @@ public final class ConnectorReader {
         c.fail( "properties[" + p.name() + "].showWhen names the property itself" );
       }
     }
+    // CWBA-652: one VFS connection per connection, and only a native connector gets its files
+    long vfs = properties.stream().filter( p -> p.type() == PropertyType.VFS_CONNECTION ).count();
+    if ( vfs > 1 ) {
+      c.fail( "properties may have at most one vfs-connection" );
+    }
+    if ( vfs > 0 && kind != Kind.NATIVE ) {
+      c.fail( "a vfs-connection property is for native connectors only (kind native)" );
+    }
 
     Jdbc jdbc = null;
     JsonNode j = c.object( root, "jdbc" );
@@ -258,6 +266,9 @@ public final class ConnectorReader {
         c.fail( at + ".default doesn't fit its type" );
       }
     }
+    if ( type == PropertyType.VFS_CONNECTION && ( secret || dn != null ) ) {
+      c.fail( at + " is a vfs-connection: it holds a connection id, so it can't be secret or have a default" );
+    }
     List<String> values = c.strings( n, "values", at + ".values", Pattern.compile( "^.{1,200}$" ), true );
     if ( type == PropertyType.ENUM && values.isEmpty() ) {
       c.fail( at + " is an enum and needs values" );
@@ -375,7 +386,8 @@ public final class ConnectorReader {
       return null;
     }
     for ( E e : type.getEnumConstants() ) {
-      if ( e.name().toLowerCase( Locale.ROOT ).equals( s ) ) {
+      // JSON spells an underscore as a hyphen (vfs-connection)
+      if ( e.name().toLowerCase( Locale.ROOT ).replace( '_', '-' ).equals( s ) ) {
         return e;
       }
     }
