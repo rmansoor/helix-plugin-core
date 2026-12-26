@@ -106,6 +106,14 @@ licensing owner.
 `"safety": "sign-in"` marks a plugin that takes part in signing in, such as SSO. The manager then changes it only after
 a local administrator shows they can sign in without it. Use it for anything that can lock users out.
 
+## Platform hooks a plugin can use
+
+- **Account changes:** to hear when a user's password, roles or single sign-on account change, or a user is removed
+  or created, publish an `IUserAccountListener`. The platform's developer guide explains what fires, when, the rules
+  for a listener and how to catch changes made while your plugin wasn't running:
+  [Plugin developer guide: hearing about account changes](https://github.com/rmansoor/pentaho-platform/blob/helix-rebrand/docs/plugin-account-changes.md)
+  (CWBA-836).
+
 ## Laying out the parts
 
 - **`server/`** is exactly what goes into `pentaho-solutions/system/<id>/`: `plugin.xml`, `lib/`, `resources/`, and
