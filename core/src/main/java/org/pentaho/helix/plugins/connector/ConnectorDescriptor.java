@@ -45,9 +45,11 @@ public record ConnectorDescriptor(
   /**
    * A property's type. {@code VFS_CONNECTION} ({@code vfs-connection} in JSON, CWBA-652) holds the id of one of the
    * server's VFS connections, chosen from those the user may use; the host gives the connector that connection's files
-   * ({@code ConnectorContext.files()}).
+   * ({@code ConnectorContext.files()}). {@code SERVER_CHOICE} ({@code server-choice}, CWBA-1061) holds one of the
+   * names in a server setting the administrator sets ({@link Property#choicesFrom()}); the form lists those names
+   * only ({@link ServerChoices}).
    */
-  public enum PropertyType { STRING, INT, BOOL, ENUM, FILE, TEXT, VFS_CONNECTION }
+  public enum PropertyType { STRING, INT, BOOL, ENUM, FILE, TEXT, VFS_CONNECTION, SERVER_CHOICE }
 
   /** A JDBC connector: the driver class, the URL it builds and the URL prefixes it may be given. */
   public record Jdbc( String driverClass, String urlTemplate, List<String> urlPrefixes, String kettleType,
@@ -95,8 +97,19 @@ public record ConnectorDescriptor(
 
   public record ShowWhen( String property, List<Object> equals ) { }
 
+  /**
+   * A setting of a connection. {@code choicesFrom}: for a {@code server-choice}, the server setting (a Java system
+   * property {@code helix.<connector id>.<name>}) whose names are the choices; null otherwise.
+   */
   public record Property( String name, String label, PropertyType type, boolean required, Object defaultValue,
-                          boolean secret, List<String> values, String group, ShowWhen showWhen, String help ) { }
+                          boolean secret, List<String> values, String group, ShowWhen showWhen, String help,
+                          String choicesFrom ) {
+
+    public Property( String name, String label, PropertyType type, boolean required, Object defaultValue,
+                     boolean secret, List<String> values, String group, ShowWhen showWhen, String help ) {
+      this( name, label, type, required, defaultValue, secret, values, group, showWhen, help, null );
+    }
+  }
 
   public record Auth( String id, String label, List<String> properties ) { }
 

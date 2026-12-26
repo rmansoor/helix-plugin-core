@@ -54,7 +54,7 @@ doesn't name, and, on top:
 | `driver.files`, `driver.accepted`, `driver.downloadUrl` | For `customer`: the file names the customer supplies (`*` for any characters), which builds load (`versions`, a version range of up to four numbers, and/or `sha256` checksums), and the vendor's page, shown to the administrator. **The server never downloads a driver.** |
 | `driver.name`, `driver.className`, `driver.licence`, `driver.licenceUrl` | For `customer` (CWBA-772): the driver's name, the driver class that must be in the supplied jars (checked before the jar is kept), and its licence as the vendor publishes it, with the vendor's licence page. Name and licence are shown to the administrator and copied into the install record; the licence never decides anything. |
 | `driver.nativeCode` | `true` when the driver loads a native library that holds its classes for good (DuckDB): the server keeps one copy of its class loader and reuses it when the connector loads again. |
-| `properties[]` | The connection form, in order: `name`, `label`, `type` (`string`, `int`, `bool`, `enum`, `file`, `text`, `vfs-connection`), `required`, `default`, `secret`, `values` (enum only), `group` (`basic`, `auth`, `advanced`), `showWhen` (`property` and the values it must `equals`), `help`. A `secret` property is stored encrypted with the server's key, is write-only and is never logged; it has no default. |
+| `properties[]` | The connection form, in order: `name`, `label`, `type` (`string`, `int`, `bool`, `enum`, `file`, `text`, `vfs-connection`, `server-choice`), `required`, `default`, `secret`, `values` (enum only), `choicesFrom` (server-choice only), `group` (`basic`, `auth`, `advanced`), `showWhen` (`property` and the values it must `equals`), `help`. A `secret` property is stored encrypted with the server's key, is write-only and is never logged; it has no default. |
 | `auth[]` | Sign-in methods: `id` (`none`, `password`, `key-pair`, `oauth-client-credentials`, `oauth-user`, `iam`, `cloud-identity`, `token`, `kerberos`), `label`, and the `properties` it uses. |
 | `capabilities` | Any of `read`, `write`, `replace`, `upsert`, `bulk-load`, `pushdown`, `browse`, `sql`, `test`, `transactions`; `read` or `write` is required. Helix offers only what is listed. |
 | `limits` | Defaults an administrator may lower: `connectTimeoutSeconds` (1–600), `queryTimeoutSeconds` (1–86400), `fetchSize`, `maxPoolSize` (1–1000). |
@@ -123,6 +123,12 @@ instance per loaded connector, in the connector's own class loader (`ConnectorRe
   descriptor's non-secret properties; secrets come from `SecretResolver` only when asked; `ConnectorContext` gives the
   timeout, a row cap and, for a connector with a `vfs-connection` property, the files of that VFS connection
   (`files()`, below).
+- `server-choice` (CWBA-1061): a property holding one of the names an administrator lists in a server setting, shown
+  as a dropdown. `choicesFrom` names the setting: a Java system property `helix.<connector id>.<name>`, so a connector
+  reads only its own settings (the reader refuses another's). The setting is comma-separated, `name=value` or `name`,
+  for example `-Dhelix.duckdb.s3Endpoints=aws,minio=http://localhost:9000`. The form gets the names only
+  (`ServerChoices`), never what follows `=`; when the setting isn't set, the property's `default` is the one choice. A
+  server-choice is never secret. The connector still checks the value when it connects: the dropdown only offers.
 - `vfs-connection` (CWBA-652): a property holding the id of one of the server's VFS connections, picked in the form
   from those the user may use. A descriptor has at most one, only with `kind: native`, never secret and with no
   default. The host gives the connector `ConnectorContext.files()`, a `ConnectorFiles` bound to that one VFS connection
