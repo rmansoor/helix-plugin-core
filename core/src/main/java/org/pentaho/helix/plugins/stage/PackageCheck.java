@@ -59,7 +59,7 @@ public final class PackageCheck {
     PluginPackage pkg = PluginPackage.open( file, fileName, Limits.DEFAULT );
     try {
       SignatureVerifier.Verified verified = SignatureVerifier.verify( pkg, trusted, allowUnsigned );
-      List<String> warnings = new ArrayList<>();
+      List<String> warnings = new ArrayList<>( pkg.overlayWarnings() );
       Resolver.Result res = Resolver.check( pkg.manifest(), targetFor.target( pkg ) );
       warnings.addAll( res.warnings() );
       if ( !res.ok() ) {

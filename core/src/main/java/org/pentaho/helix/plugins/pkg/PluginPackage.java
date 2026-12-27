@@ -31,6 +31,7 @@ import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
+import com.crosswalkdata.helix.plugins.designer.OverlayFormat;
 import org.pentaho.helix.plugins.PackageRefusedException;
 import org.pentaho.helix.plugins.Refusal;
 import org.pentaho.helix.plugins.Refusal.Reason;
@@ -63,14 +64,17 @@ public final class PluginPackage implements Closeable {
   private final Limits limits;
   private final Manifest manifest;
   private final List<ConnectorDescriptor> connectors;
+  private final List<String> overlayWarnings;
   private final Map<String, String> sums;
   private final byte[] sumsBytes;
   private final byte[] signature;
   private final String sha256;
 
   private PluginPackage( Path file, ZipFile zip, Limits limits, Manifest manifest, Map<String, String> sums,
-                         byte[] sumsBytes, byte[] signature, String sha256, List<ConnectorDescriptor> connectors ) {
+                         byte[] sumsBytes, byte[] signature, String sha256, List<ConnectorDescriptor> connectors,
+                         List<String> overlayWarnings ) {
     this.connectors = connectors;
+    this.overlayWarnings = overlayWarnings;
     this.file = file;
     this.zip = zip;
     this.limits = limits;
@@ -240,9 +244,11 @@ public final class PluginPackage implements Closeable {
     }
     // 4. connectors (CWBA-617): exactly the declared ones, each with a valid connector.json in its own folder
     List<ConnectorDescriptor> connectors = connectors( zip, files, manifest );
+    // 5. designer overlays (CWDI-507): each declared one is in a jar of pdi/ and is an overlay this version reads
+    List<String> overlayWarnings = designerOverlays( zip, files, manifest, limits );
     byte[] signature = files.containsKey( SIGNATURE ) ? read( zip, files.get( SIGNATURE ), 64 << 10, SIGNATURE ) : null;
     return new PluginPackage( file, zip, limits, manifest, Collections.unmodifiableMap( sums ), sumsBytes, signature,
-      fileSha, connectors );
+      fileSha, connectors, overlayWarnings );
   }
 
   /** Where connectors sit in a package: {@code server/connectors/}. */
@@ -318,6 +324,79 @@ public final class PluginPackage implements Closeable {
       throw new PackageRefusedException( bad );
     }
     return List.copyOf( out );
+  }
+
+  /**
+   * The Pipeline Designer overlays the manifest declares (CWDI-507): each must be in a jar of the {@code pdi/} part
+   * and be an overlay this version reads ({@link OverlayFormat#check}). Returns the warnings: what the designer will
+   * leave out of them, an overlay found in more than one jar, and overlays in those jars the manifest doesn't declare.
+   * Only the jars are read, and only when the manifest declares an overlay.
+   */
+  private static List<String> designerOverlays( ZipFile zip, Map<String, ZipEntry> files, Manifest manifest,
+                                                Limits limits ) throws PackageRefusedException {
+    List<Manifest.DesignerOverlay> declared = manifest.provides().designerOverlays();
+    if ( declared.isEmpty() ) {
+      return List.of();
+    }
+    Map<String, Manifest.DesignerOverlay> wanted = new TreeMap<>();
+    declared.forEach( o -> wanted.put( o.path(), o ) );
+    Map<String, List<String>> foundIn = new TreeMap<>();
+    List<String> warnings = new ArrayList<>();
+    List<Refusal> bad = new ArrayList<>();
+    for ( Map.Entry<String, ZipEntry> f : files.entrySet() ) {
+      String jar = f.getKey();
+      if ( !jar.startsWith( PDI + "/" ) || !jar.endsWith( ".jar" ) ) {
+        continue;
+      }
+      try ( java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(
+        new Bounded( zip.getInputStream( f.getValue() ), limits.fileBytes(), jar ), StandardCharsets.UTF_8 ) ) {
+        for ( ZipEntry e; ( e = in.getNextEntry() ) != null; ) {
+          String name = e.getName();
+          if ( e.isDirectory() || !name.startsWith( OverlayFormat.FOLDER ) || !name.endsWith( ".json" ) ) {
+            continue;
+          }
+          String where = jar + "!/" + name;
+          if ( !wanted.containsKey( name ) ) {
+            warnings.add( where + " isn't listed in provides.designerOverlays, so it wasn't checked" );
+            continue;
+          }
+          foundIn.computeIfAbsent( name, k -> new ArrayList<>() ).add( jar );
+          byte[] bytes = in.readNBytes( OverlayFormat.MAX_BYTES + 1 );
+          try {
+            warnings.addAll( OverlayFormat.check( bytes, where ) );
+          } catch ( PackageRefusedException r ) {
+            bad.addAll( r.refusals() );
+          }
+        }
+      } catch ( TooLarge t ) {
+        throw new PackageRefusedException( Reason.TOO_LARGE, t.getMessage() );
+      } catch ( IOException | IllegalArgumentException x ) {
+        bad.add( new Refusal( Reason.NOT_A_PACKAGE, jar + " can't be read as a jar: " + x.getMessage() ) );
+      }
+    }
+    for ( Map.Entry<String, Manifest.DesignerOverlay> w : wanted.entrySet() ) {
+      List<String> jars = foundIn.get( w.getKey() );
+      Manifest.DesignerOverlay o = w.getValue();
+      if ( jars == null ) {
+        bad.add( new Refusal( Reason.BAD_MANIFEST, "provides.designerOverlays names the " + o.kind().key() + " "
+          + o.id() + ", but no jar in " + PDI + "/ holds " + w.getKey() ) );
+      } else if ( jars.size() > 1 ) {
+        warnings.add( w.getKey() + " is in more than one jar (" + String.join( ", ", jars ) + "); Kettle may load "
+          + "any of them" );
+      }
+    }
+    if ( !bad.isEmpty() ) {
+      throw new PackageRefusedException( bad );
+    }
+    return List.copyOf( warnings );
+  }
+
+  /**
+   * The warnings from checking the package's designer overlays (CWDI-507): what the designer will leave out of them.
+   * Empty when it declares none or they're all known.
+   */
+  public List<String> overlayWarnings() {
+    return overlayWarnings;
   }
 
   /** The connectors the package carries (CWBA-617), checked; empty for a package without connectors. */

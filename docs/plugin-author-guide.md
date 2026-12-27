@@ -176,3 +176,8 @@ Before a release, check:
   version, except through a roll back.
 - **When `requires` changes,** raise the version: requirements are checked against the version's manifest.
 - **Don't rename `id` or `pdi.folder`** between versions.
+
+## Designer overlays
+
+A step or job entry plugin can give its settings titles, widgets and tabs in the Pipeline Designer by shipping an
+overlay in its jar, without a Studio Pipelines release. See [designer-overlays.md](designer-overlays.md).

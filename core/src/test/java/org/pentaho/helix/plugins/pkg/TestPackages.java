@@ -53,6 +53,39 @@ public final class TestPackages {
       + "\"capabilities\":[\"read\"]}";
   }
 
+  /**
+   * A PDI plugin (CWDI-507) with one step, {@code provides} extra fields written as given (for example
+   * {@code "designerOverlays":[...]}), and its jar {@code pdi/<id>.jar} holding the given files.
+   */
+  public static TestPackages pdi( String id, String version, String step, String providesExtra, byte[] jar ) {
+    TestPackages p = new TestPackages();
+    p.text( "helix-plugin.json", "{\"manifestVersion\":1,\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"version\":\""
+      + version + "\",\"vendor\":\"Test\",\"kind\":\"pdi\",\"license\":\"none\","
+      + "\"requires\":{\"kettle\":[\"11.1\"]},\"provides\":{\"steps\":[\"" + step + "\"]"
+      + ( providesExtra.isEmpty() ? "" : "," + providesExtra ) + "}}" );
+    p.bytes( "pdi/" + id + ".jar", jar );
+    p.text( "sbom.json", "{\"bomFormat\":\"CycloneDX\",\"specVersion\":\"1.5\",\"components\":[]}" );
+    return p;
+  }
+
+  /** A jar holding the given files: path, content, path, content, ... */
+  public static byte[] jar( String... pathsAndContents ) throws IOException {
+    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+    try ( ZipOutputStream z = new ZipOutputStream( out ) ) {
+      for ( int i = 0; i < pathsAndContents.length; i += 2 ) {
+        z.putNextEntry( new ZipEntry( pathsAndContents[ i ] ) );
+        z.write( pathsAndContents[ i + 1 ].getBytes( StandardCharsets.UTF_8 ) );
+        z.closeEntry();
+      }
+    }
+    return out.toByteArray();
+  }
+
+  public TestPackages bytes( String path, byte[] content ) {
+    files.put( path, content );
+    return this;
+  }
+
   public TestPackages text( String path, String content ) {
     files.put( path, content.getBytes( StandardCharsets.UTF_8 ) );
     return this;

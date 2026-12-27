@@ -105,4 +105,22 @@ class PackageCheckTest {
       assertEquals( "k1", c.verified().keyId().orElseThrow() );
     }
   }
+
+  @Test
+  void overlayWarningsReachTheCheckedPackageForThePreview() throws Exception {
+    // CWDI-507: what the designer will leave out of a plugin's overlays is shown before install, not refused
+    String at = "META-INF/helix-designer/steps/DataMasking.json";
+    TestPackages p = TestPackages.pdi( "masking", "0.1.0", "DataMasking",
+      "\"designerOverlays\":[{\"kind\":\"step\",\"id\":\"DataMasking\"}]",
+      TestPackages.jar( at, "{\"x-format\":1,\"properties\":{\"rule\":{\"x-widget\":\"slider\"}}}" ) );
+    KeyPair k = key();
+    sign( p, k );
+    Path f = p.write( dir, "masking-0.1.0.hpk" );
+    try ( PackageCheck.Checked c = PackageCheck.check( f, "masking-0.1.0.hpk", trusting( k ), false,
+      pkg -> Resolver.Target.pdi( "11.1", List.of() ) ) ) {
+      assertEquals( 1, c.warnings().size(), c.warnings().toString() );
+      assertTrue( c.warnings().get( 0 ).contains( "properties.rule uses the widget \"slider\"" ),
+        c.warnings().get( 0 ) );
+    }
+  }
 }

@@ -75,7 +75,8 @@ public record Manifest(
   public record Provides( List<String> contentTypes, List<String> menus, List<String> adminTabs,
                           List<String> restPaths, List<String> steps, List<String> jobEntries,
                           List<Bundle> bundles, List<String> connectors, List<String> newItems,
-                          List<String> scheduleTypes, List<Guarded> guarded ) {
+                          List<String> scheduleTypes, List<Guarded> guarded,
+                          List<DesignerOverlay> designerOverlays ) {
     public static final Provides NOTHING =
       new Provides( List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of() );
 
@@ -86,6 +87,14 @@ public record Manifest(
         List.of() );
     }
 
+    /** Without designer overlays: manifests written before CWDI-507. */
+    public Provides( List<String> contentTypes, List<String> menus, List<String> adminTabs, List<String> restPaths,
+                     List<String> steps, List<String> jobEntries, List<Bundle> bundles, List<String> connectors,
+                     List<String> newItems, List<String> scheduleTypes, List<Guarded> guarded ) {
+      this( contentTypes, menus, adminTabs, restPaths, steps, jobEntries, bundles, connectors, newItems, scheduleTypes,
+        guarded, List.of() );
+    }
+
     /** The guards of one item, if the manifest gave it any. */
     public Optional<Guarded> guard( ItemKind kind, String id ) {
       return guarded.stream().filter( g -> g.kind() == kind && g.id().equals( id ) ).findFirst();
@@ -93,6 +102,17 @@ public record Manifest(
   }
 
   public record Bundle( String id, Version version ) { }
+
+  /**
+   * A Pipeline Designer overlay the plugin ships for one of its own steps or job entries (CWDI-507), at
+   * {@link com.crosswalkdata.helix.plugins.designer.OverlayFormat#path} in a jar of its {@code pdi/} part.
+   */
+  public record DesignerOverlay( com.crosswalkdata.helix.plugins.designer.OverlayFormat.Kind kind, String id ) {
+    /** Where it sits in its jar. */
+    public String path() {
+      return com.crosswalkdata.helix.plugins.designer.OverlayFormat.path( kind, id );
+    }
+  }
 
   /** The languages a permission's label and description may be given in, besides English ({@code name}). */
   public static final Set<String> LANGUAGES = Set.of( "de", "es", "fr", "zh-CN" );
