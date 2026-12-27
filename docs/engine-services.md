@@ -72,3 +72,25 @@ Failures are `AnalysisException` with an HTTP status (400 MDX error, 403 denied,
 
 `IMondrianCatalogService` and `IAclAwareMondrianCatalogService` stay where they are, in the server's extensions module:
 they hold no engine class, and their methods take the platform's session type, which this library does not depend on.
+
+## Data service scans as server runs (CWDI-513): `com.crosswalkdata.helix.pipelines.ServerRunScans`
+
+An optional service: Studio Pipelines provides it, and Helix Data Services uses it. A data service reads one step of a published pipeline, at the version it pins, for one SQL query. On a server whose workers take only the server's own runs, the worker installed with the server among them, that read must be a run of the server: the worker claims the pipeline from the server, sealed for it.
+
+| Call | What it does |
+|---|---|
+| `version()` | the interface version the provider implements (`ServerRunScans.VERSION`, now 1). If the caller doesn't know it, it treats the service as absent |
+| `open( Request )` | starts a scan for `user`: the pipeline path and pinned version, the step, the parameters, the scan as Tray takes it (`scanJson`) and limits. Returns a `Scan` once Tray has placed it |
+| `Scan.stream()` | the rows, as Arrow IPC stream bytes. Read it to its end-of-stream marker |
+| `Scan.finish()` | the `Outcome` (rows, bytes, push-down state); throws `ScanException` with `FAILED` or `LIMIT` when the scan didn't end well |
+| `Scan.cancel()` / `close()` | stop it; the worker stops the pipeline |
+
+`ScanException.reason()` is one of `NOT_ALLOWED`, `NOT_FOUND`, `NO_WORKER`, `LIMIT`, `FAILED` or `UNAVAILABLE`.
+
+Unlike the engine interfaces, the user is passed in the request: a query runs on the data service's own threads. The provider:
+- reads the pipeline with that user's rights;
+- lists the scan in its runs, as kind `scan` with the user, the service and the version;
+- audits the scan;
+- counts it in the same per-user and fair-sharing limits as other runs.
+
+Lookup: `PentahoSystem.get( ServerRunScans.class )`. When the answer is `null`, Studio Pipelines isn't installed, or is too old.
