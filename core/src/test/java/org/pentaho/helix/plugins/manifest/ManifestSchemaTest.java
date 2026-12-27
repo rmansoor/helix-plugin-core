@@ -48,7 +48,7 @@ class ManifestSchemaTest {
 
   @ParameterizedTest
   @ValueSource( strings = { "studio-reporting", "studio-common", "studio-pipelines", "helix-sso", "helix-tray",
-    "cdc-plugin", "connector-postgresql" } )
+    "cdc-plugin", "connector-postgresql", "permission-test-plugin" } )
   void examplesAreValid( String name ) throws Exception {
     ObjectNode m = example( name );
     assertEquals( Set.of(), errors( m ), name );

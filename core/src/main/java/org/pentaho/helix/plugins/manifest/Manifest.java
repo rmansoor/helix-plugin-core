@@ -1,7 +1,12 @@
 package org.pentaho.helix.plugins.manifest;
 
+import java.util.EnumMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.pentaho.helix.plugins.version.Version;
 import org.pentaho.helix.plugins.version.VersionRange;
 
@@ -51,18 +56,166 @@ public record Manifest(
 
   public record PluginRequirement( String id, VersionRange version ) { }
 
+  /**
+   * What the plugin adds. The lists hold the items' ids (for a REST path, the path), whether the manifest wrote them as
+   * a string or as an object; {@link #guarded()} holds the guards of those written as objects (CWBA-1113).
+   */
   public record Provides( List<String> contentTypes, List<String> menus, List<String> adminTabs,
                           List<String> restPaths, List<String> steps, List<String> jobEntries,
-                          List<Bundle> bundles, List<String> connectors ) {
+                          List<Bundle> bundles, List<String> connectors, List<String> newItems,
+                          List<String> scheduleTypes, List<Guarded> guarded ) {
     public static final Provides NOTHING =
       new Provides( List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of() );
+
+    /** Without New items, schedule types and guards: manifests written before CWBA-1113. */
+    public Provides( List<String> contentTypes, List<String> menus, List<String> adminTabs, List<String> restPaths,
+                     List<String> steps, List<String> jobEntries, List<Bundle> bundles, List<String> connectors ) {
+      this( contentTypes, menus, adminTabs, restPaths, steps, jobEntries, bundles, connectors, List.of(), List.of(),
+        List.of() );
+    }
+
+    /** The guards of one item, if the manifest gave it any. */
+    public Optional<Guarded> guard( ItemKind kind, String id ) {
+      return guarded.stream().filter( g -> g.kind() == kind && g.id().equals( id ) ).findFirst();
+    }
   }
 
   public record Bundle( String id, Version version ) { }
 
-  public record Permission( String id, String name, List<String> defaultRoles ) { }
+  /** The languages a permission's label and description may be given in, besides English ({@code name}). */
+  public static final Set<String> LANGUAGES = Set.of( "de", "es", "fr", "zh-CN" );
+
+  /**
+   * A permission the plugin offers (CWBA-1112). {@code name} and {@code description} are English; {@code labels} and
+   * {@code descriptions} hold the other {@link #LANGUAGES}. {@code defaultRoles} get it on its first install only.
+   */
+  public record Permission( String id, String name, List<String> defaultRoles, String description,
+                            Map<String, String> labels, Map<String, String> descriptions ) {
+
+    public Permission( String id, String name, List<String> defaultRoles ) {
+      this( id, name, defaultRoles, null, Map.of(), Map.of() );
+    }
+
+    /** The label in the locale's language, else English. */
+    public String label( Locale locale ) {
+      return pick( labels, locale, name );
+    }
+
+    /** The description in the locale's language, else English (may be null). */
+    public String description( Locale locale ) {
+      return pick( descriptions, locale, description );
+    }
+
+    private static String pick( Map<String, String> texts, Locale locale, String english ) {
+      if ( locale == null ) {
+        return english;
+      }
+      String tag = locale.getLanguage() + ( locale.getCountry().isEmpty() ? "" : "-" + locale.getCountry() );
+      String text = texts.get( tag );
+      if ( text == null && "zh".equals( locale.getLanguage() ) ) {
+        text = texts.get( "zh-CN" );
+      }
+      if ( text == null ) {
+        text = texts.get( locale.getLanguage() );
+      }
+      return text != null ? text : english;
+    }
+  }
+
+  /** The kinds of provided item a permission can guard, by their key in {@code provides}. */
+  public enum ItemKind {
+    CONTENT_TYPE( "contentTypes", Set.of( Action.VIEW, Action.RUN, Action.EDIT ) ),
+    MENU( "menus", Set.of( Action.VIEW ) ),
+    ADMIN_TAB( "adminTabs", Set.of( Action.VIEW ) ),
+    NEW_ITEM( "newItems", Set.of( Action.EDIT ) ),
+    SCHEDULE_TYPE( "scheduleTypes", Set.of( Action.RUN ) ),
+    REST_PATH( "restPaths", Set.of( Action.VIEW, Action.RUN, Action.EDIT ) );
+
+    private final String key;
+    private final Set<Action> actions;
+
+    ItemKind( String key, Set<Action> actions ) {
+      this.key = key;
+      this.actions = actions;
+    }
+
+    /** Its key in {@code provides}. */
+    public String key() {
+      return key;
+    }
+
+    /** The actions an item of this kind can be guarded for. */
+    public Set<Action> actions() {
+      return actions;
+    }
+  }
+
+  /** What is done with an item, weakest first. Each action also needs {@link #VIEW}. */
+  public enum Action {
+    VIEW, RUN, EDIT;
+
+    public String json() {
+      return name().toLowerCase( Locale.ROOT );
+    }
+  }
+
+  /** The HTTP methods that only read: by default they need {@link Action#VIEW} on a REST path, the rest EDIT. */
+  public static final Set<String> SAFE_METHODS = Set.of( "GET", "HEAD", "OPTIONS" );
+
+  /** The HTTP methods a REST path's {@code methods} may name. */
+  public static final Set<String> HTTP_METHODS = Set.of( "GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE" );
+
+  /**
+   * A provided item and the permissions guarding it (CWBA-1112).
+   *
+   * @param guards the permission each action needs; an action not named takes the next weaker one named (edit from
+   *               run, run from view)
+   * @param methods for a REST path: the action each HTTP method needs; a method not named takes the default (GET, HEAD
+   *                and OPTIONS view, the others edit)
+   */
+  public record Guarded( ItemKind kind, String id, Map<Action, String> guards, Map<String, Action> methods ) {
+
+    public Guarded {
+      guards = guards.isEmpty() ? Map.of() : Map.copyOf( new EnumMap<>( guards ) );
+      methods = Map.copyOf( methods );
+    }
+
+    /** The permission the action needs on its own, after inheriting; empty when nothing guards it. */
+    public Optional<String> permissionFor( Action action ) {
+      for ( int i = action.ordinal(); i >= 0; i-- ) {
+        String permission = guards.get( Action.values()[ i ] );
+        if ( permission != null ) {
+          return Optional.of( permission );
+        }
+      }
+      return Optional.empty();
+    }
+
+    /** Every permission the action needs: its own and view's. Empty when the item is open for it. */
+    public Set<String> required( Action action ) {
+      Set<String> all = new LinkedHashSet<>();
+      permissionFor( Action.VIEW ).ifPresent( all::add );
+      permissionFor( action ).ifPresent( all::add );
+      return Set.copyOf( all );
+    }
+
+    /** The action an HTTP method needs on this REST path. */
+    public Action actionFor( String httpMethod ) {
+      String method = httpMethod == null ? "" : httpMethod.toUpperCase( Locale.ROOT );
+      Action declared = methods.get( method );
+      if ( declared != null ) {
+        return declared;
+      }
+      return SAFE_METHODS.contains( method ) ? Action.VIEW : Action.EDIT;
+    }
+  }
 
   public record DataFolder( String root, String path, boolean secret ) { }
+
+  /** The permission with this id, if the plugin declares it. */
+  public Optional<Permission> permission( String permissionId ) {
+    return permissions.stream().filter( p -> p.id().equals( permissionId ) ).findFirst();
+  }
 
   /** True when no license is needed. */
   public boolean licenseFree() {
