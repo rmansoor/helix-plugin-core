@@ -85,7 +85,7 @@ public final class ManifestReader {
       throw new PackageRefusedException( Reason.BAD_MANIFEST, "helix-plugin.json must hold a JSON object" );
     }
     c.only( root, "", "manifestVersion", "id", "name", "version", "vendor", "description", "kind", "license",
-      "requires", "provides", "permissions", "settings", "data", "pdi", "safety" );
+      "requires", "provides", "permissions", "settings", "data", "pdi", "safety", "replaces" );
 
     JsonNode mv = root.get( "manifestVersion" );
     int manifestVersion = mv != null && mv.isInt() ? mv.intValue() : -1;
@@ -217,12 +217,17 @@ public final class ManifestReader {
       pdiFolder = c.text( pdi, "folder", PLUGIN_ID, false );
     }
     List<String> safety = c.strings( root, "safety", "safety", Pattern.compile( "^sign-in$" ), true );
+    // the ids this plugin had before a rename (CWBA-1113): what was kept for them, such as permissions, passes to it
+    List<String> replaces = c.strings( root, "replaces", "replaces", PLUGIN_ID, true );
+    if ( id != null && replaces.contains( id ) ) {
+      c.fail( "replaces names the plugin's own id " + id );
+    }
 
     if ( !c.problems.isEmpty() ) {
       throw new PackageRefusedException( c.problems );
     }
     return new Manifest( manifestVersion, id, name, version, vendor, description, kind, license, requires, provides,
-      permissions, settings, data, pdiFolder, safety );
+      permissions, settings, data, pdiFolder, safety, replaces );
   }
 
   /** Texts in the other {@link Manifest#LANGUAGES}, keyed by language: {"de": "…", "zh-CN": "…"}. */

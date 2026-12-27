@@ -1,5 +1,5 @@
 /* Copyright (c) 2026 CrossWalk Data. All rights reserved. */
-package org.pentaho.helix.permissions;
+package com.crosswalkdata.helix.permissions;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;

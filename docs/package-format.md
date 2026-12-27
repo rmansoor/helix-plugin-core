@@ -56,6 +56,7 @@ for each kind are in [examples/](../examples).
 | `settings` | Files in its own folder that hold an administrator's settings. They are carried over on upgrade and roll back. |
 | `data` | Folders that hold user data or secrets (`root`: `system`, `plugin`, `kettle-home` or `repository`; `path`; `secret`). `repository` is the server's repository, with `path` below `etc/` (`etc/datasets/secure/vfs-connections.json`); the apply step can't reach it, so it writes the path to `.plugin-manager/repository-cleanup.json` and the server deletes it once its repository is up (CWBA-573). An install of the same plugin before that cancels it. Removing the plugin never deletes them unless "Remove data too" is chosen. |
 | `pdi.folder` | Folder name under the Kettle plugins folder, when it isn't the id. |
+| `replaces` | Ids the plugin had before it was renamed. What the server keeps for an old id passes to the plugin: its permissions stay reserved for it, with their role assignments. Without it, a renamed plugin is refused when it declares a permission kept for its old id. |
 | `safety` | `sign-in`: the plugin takes part in signing in, so it is disabled, removed or upgraded only after a local administrator sign-in without it is shown to work (CWBA-562). |
 
 ### Version ranges
@@ -112,9 +113,10 @@ needs:
 The manager refuses at staging: a guard naming a permission the plugin doesn't declare, an action the kind doesn't
 have, a `methods` entry that isn't an HTTP method or whose action nothing guards, a label in another language or longer
 than 80 characters, and a permission declared twice. `examples/permission-test-plugin.json` has one guarded item of each
-kind.
+kind. The server also refuses a permission id that is one of its own, that another plugin declares, or that it keeps
+for a removed plugin's role assignments (unless the plugin `replaces` that plugin).
 
-A plugin's own code checks a permission with `PermissionService` (`org.pentaho.helix.permissions`), found with
+A plugin's own code checks a permission with `PermissionService` (`com.crosswalkdata.helix.permissions`), found with
 `PentahoSystem.get( PermissionService.class )`: `isAllowed`, `require` (throws `PermissionDeniedException`, HTTP 403)
 and `isAllowed( item, action )` for an item's guards. A permission no installed plugin declares is never held, also by
 administrators. A `null` service is an older server: treat every permission as not held.

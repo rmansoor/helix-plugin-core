@@ -15,6 +15,12 @@
       "description": "Plugin id. It is also the folder name: system/<id>/ on the server, plugins/<pdi.folder or id>/ in PDI.",
       "$ref": "#/$defs/pluginId"
     },
+    "replaces": {
+      "description": "Ids this plugin had before it was renamed. What the server keeps for those ids, such as permissions and their role assignments, passes to this plugin.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/pluginId" }
+    },
     "name": { "type": "string", "minLength": 1, "maxLength": 80 },
     "version": { "$ref": "#/$defs/semver" },
     "vendor": { "type": "string", "minLength": 1, "maxLength": 80 },
