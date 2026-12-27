@@ -98,7 +98,9 @@ public interface ServerRunScans {
 
     /**
      * The rows: an Arrow IPC stream (schema, record batches, end-of-stream marker). The first read waits until the
-     * worker starts sending.
+     * worker starts sending. Read it without reading ahead past the end-of-stream marker (an Arrow stream reader on
+     * this stream itself does that; no buffering stream around it): what follows is for {@link #finish()}. The
+     * stream is buffered already.
      *
      * @throws ScanException when the scan was refused before any row
      */
