@@ -134,7 +134,15 @@ public final class CustomerDrivers {
           return new Refused( fileName, "its manifest gives no version and its checksum (" + sha
             + ") is not one of the accepted builds" );
         }
-        if ( driver.acceptedVersions().contains( version ) ) {
+        boolean inRange;
+        try {
+          inRange = driver.acceptedVersions().contains( version );
+        } catch ( IllegalArgumentException e ) {
+          // a manifest version the range can't compare, such as Teradata's 20.00.00.62 (leading zeros): refused, not an error
+          return new Refused( fileName, "its manifest version (" + version + ") is not one this check can compare with"
+            + " the accepted versions, and its checksum (" + sha + ") is not one of the accepted builds" );
+        }
+        if ( inRange ) {
           return new Accepted( fileName, sha, version );
         }
         return new Refused( fileName, "version " + version + " is not one the connector accepts ("
