@@ -61,18 +61,76 @@
       }
     },
     "provides": {
-      "description": "What the plugin adds. Used to find clashes between plugins and, later, for the console's menus.",
+      "description": "What the plugin adds. Used to find clashes between plugins and (CWBA-1112) to say which permission guards each item: an entry of a guardable list is a string (open to everyone) or an object with its guards.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "contentTypes": { "$ref": "#/$defs/names", "description": "File extensions it opens, without the dot (xtable)." },
-        "menus": { "$ref": "#/$defs/names", "description": "Console menu item ids (overlay ids)." },
-        "adminTabs": { "$ref": "#/$defs/names", "description": "Administration tab ids." },
-        "restPaths": {
-          "description": "REST path prefixes it answers under, for example /plugin/studio-reporting/api.",
+        "contentTypes": {
+          "description": "File extensions it opens, without the dot (xtable). As an object: the permissions guarding view (browse, search, open), run (run, schedule, export) and edit (create, edit, save).",
           "type": "array",
           "uniqueItems": true,
-          "items": { "type": "string", "pattern": "^/[A-Za-z0-9._~/-]+$" }
+          "items": { "oneOf": [
+            { "$ref": "#/$defs/name" },
+            { "$ref": "#/$defs/guardedItem", "properties": { "guards": { "propertyNames": { "enum": ["view", "run", "edit"] } } } }
+          ] }
+        },
+        "menus": {
+          "description": "Console menu item ids (perspective or overlay ids). As an object: the permission that shows it (view).",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "oneOf": [
+            { "$ref": "#/$defs/name" },
+            { "$ref": "#/$defs/guardedItem", "properties": { "guards": { "propertyNames": { "enum": ["view"] } } } }
+          ] }
+        },
+        "adminTabs": {
+          "description": "Administration tab ids. As an object: the permission that shows it (view).",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "oneOf": [
+            { "$ref": "#/$defs/name" },
+            { "$ref": "#/$defs/guardedItem", "properties": { "guards": { "propertyNames": { "enum": ["view"] } } } }
+          ] }
+        },
+        "newItems": {
+          "description": "New menu items it adds (the overlay item's helix-item id). As an object: the permission that shows it (edit).",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "oneOf": [
+            { "$ref": "#/$defs/name" },
+            { "$ref": "#/$defs/guardedItem", "properties": { "guards": { "propertyNames": { "enum": ["edit"] } } } }
+          ] }
+        },
+        "scheduleTypes": {
+          "description": "Kinds of schedule that are not a file (scheduling a file needs run on its content type). As an object: the permission that offers it (run).",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "oneOf": [
+            { "$ref": "#/$defs/name" },
+            { "$ref": "#/$defs/guardedItem", "properties": { "guards": { "propertyNames": { "enum": ["run"] } } } }
+          ] }
+        },
+        "restPaths": {
+          "description": "REST path prefixes it answers under, for example /plugin/studio-reporting/api. As an object: the permissions guarding view, run and edit, and in methods the action each HTTP method needs (a method not named: GET, HEAD and OPTIONS need view, the others edit). The longest matching path decides.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "oneOf": [
+            { "$ref": "#/$defs/restPath" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["path", "guards"],
+              "properties": {
+                "path": { "$ref": "#/$defs/restPath" },
+                "guards": { "$ref": "#/$defs/guards" },
+                "methods": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "patternProperties": { "^(GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE)$": { "enum": ["view", "run", "edit"] } }
+                }
+              }
+            }
+          ] }
         },
         "steps": { "$ref": "#/$defs/names", "description": "PDI step plugin ids." },
         "jobEntries": { "$ref": "#/$defs/names", "description": "PDI job entry plugin ids." },
@@ -98,15 +156,18 @@
       }
     },
     "permissions": {
-      "description": "Platform permissions (logical roles) the plugin adds.",
+      "description": "Permissions the plugin offers (CWBA-1112). The server lists them on the Roles screen, gives them to defaultRoles on the first install only, and enforces the guards in provides.",
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["id", "name"],
         "properties": {
-          "id": { "type": "string", "pattern": "^[a-z][a-z0-9]*(\\.[a-zA-Z0-9-]+)+$" },
-          "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "id": { "$ref": "#/$defs/permissionId" },
+          "name": { "description": "The English label.", "type": "string", "minLength": 1, "maxLength": 80 },
+          "description": { "description": "The English description.", "type": "string", "maxLength": 1000 },
+          "labels": { "description": "The label in Helix's other languages.", "$ref": "#/$defs/translations", "additionalProperties": { "maxLength": 80 } },
+          "descriptions": { "description": "The description in Helix's other languages.", "$ref": "#/$defs/translations" },
           "defaultRoles": { "type": "array", "items": { "type": "string", "minLength": 1 } }
         }
       }
@@ -174,6 +235,34 @@
       "description": "Space-separated comparators, all of which must hold: >=1.0.0 <2.0.0, ^0.2.0, ~1.2.0, 1.2.3 or *.",
       "type": "string",
       "pattern": "^(\\*|((>=|<=|>|<|=|\\^|~)?[0-9]+(\\.[0-9]+){0,3}(-[0-9A-Za-z.-]+)?)( ((>=|<=|>|<|=|\\^|~)?[0-9]+(\\.[0-9]+){0,3}(-[0-9A-Za-z.-]+)?))*)$"
+    },
+    "name": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" },
+    "restPath": { "type": "string", "pattern": "^/[A-Za-z0-9._~/-]+$" },
+    "permissionId": { "type": "string", "pattern": "^[a-z][a-z0-9]*(\\.[a-zA-Z0-9-]+)+$" },
+    "guards": {
+      "description": "The permission each action needs. An action not named takes the next weaker one named (edit from run, run from view); each also needs view's.",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "view": { "$ref": "#/$defs/permissionId" },
+        "run": { "$ref": "#/$defs/permissionId" },
+        "edit": { "$ref": "#/$defs/permissionId" }
+      }
+    },
+    "guardedItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "guards"],
+      "properties": {
+        "id": { "$ref": "#/$defs/name" },
+        "guards": { "$ref": "#/$defs/guards" }
+      }
+    },
+    "translations": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 1000, "pattern": "\\S" },
+      "propertyNames": { "enum": ["de", "es", "fr", "zh-CN"] }
     },
     "names": {
       "type": "array",

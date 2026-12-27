@@ -1,0 +1,42 @@
+{
+  "manifestVersion": 1,
+  "id": "permission-test-plugin",
+  "name": "Permission test plugin",
+  "version": "0.1.0",
+  "vendor": "Helix",
+  "description": "A plugin for tests only: one item of every kind that a permission can guard (CWBA-1112).",
+  "kind": "server",
+  "license": "none",
+  "requires": { "helix": ">=1.1.0 <2.0.0" },
+  "provides": {
+    "contentTypes": [
+      { "id": "ptest", "guards": { "view": "ptest.use", "run": "ptest.use", "edit": "ptest.design" } },
+      "ptestopen"
+    ],
+    "menus": [{ "id": "ptest.perspective", "guards": { "view": "ptest.use" } }],
+    "adminTabs": [{ "id": "ptest.admin", "guards": { "view": "ptest.design" } }],
+    "newItems": [{ "id": "ptest.new", "guards": { "edit": "ptest.design" } }],
+    "scheduleTypes": [{ "id": "ptest.job", "guards": { "run": "ptest.use" } }],
+    "restPaths": [
+      { "path": "/plugin/permission-test-plugin/api", "guards": { "view": "ptest.use", "run": "ptest.use", "edit": "ptest.design" },
+        "methods": { "POST": "run" } },
+      { "path": "/plugin/permission-test-plugin/api/settings", "guards": { "view": "ptest.use", "edit": "ptest.design" } },
+      "/plugin/permission-test-plugin/public"
+    ]
+  },
+  "permissions": [
+    {
+      "id": "ptest.use",
+      "name": "Use the test plugin",
+      "description": "See, open and run test files.",
+      "labels": { "de": "Testplugin verwenden", "es": "Usar el plugin de prueba", "fr": "Utiliser le plugin de test", "zh-CN": "使用测试插件" },
+      "descriptions": { "de": "Testdateien sehen, öffnen und ausführen.", "es": "Ver, abrir y ejecutar archivos de prueba.", "fr": "Voir, ouvrir et exécuter les fichiers de test.", "zh-CN": "查看、打开和运行测试文件。" },
+      "defaultRoles": ["Report Author"]
+    },
+    {
+      "id": "ptest.design",
+      "name": "Design with the test plugin",
+      "labels": { "de": "Mit dem Testplugin gestalten", "es": "Diseñar con el plugin de prueba", "fr": "Concevoir avec le plugin de test", "zh-CN": "使用测试插件设计" }
+    }
+  ]
+}

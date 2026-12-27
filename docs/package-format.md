@@ -51,8 +51,8 @@ for each kind are in [examples/](../examples).
 | `requires.java` | Lowest Java feature version. |
 | `requires.libraries` | Server libraries it needs, checked against the server's `provides.json` (CWBA-554): `name`, a `version` range and optionally the `sha256` of accepted builds (the patched libraries keep one SNAPSHOT version, so the version alone can't tell a patched jar from a stock one). |
 | `requires.plugins` | Other plugins that must be installed: `id` and a `version` range. |
-| `provides` | `contentTypes`, `menus`, `adminTabs`, `restPaths`, `steps`, `jobEntries`, `connectors`: what it adds, so the manager can refuse two plugins that claim the same thing. `connectors` names the connectors in `server/connectors/<id>/` ([connector-format.md](connector-format.md)). `bundles`: libraries it carries its own copy of (`studio-common`), so the manager can warn when installed plugins carry different versions. |
-| `permissions` | Platform permissions it adds: `id`, `name`, `defaultRoles`. |
+| `provides` | `contentTypes`, `menus`, `adminTabs`, `newItems`, `scheduleTypes`, `restPaths`, `steps`, `jobEntries`, `connectors`: what it adds, so the manager can refuse two plugins that claim the same thing. An entry of the first six may be an object naming the permissions that guard it (see [Permissions and guards](#permissions-and-guards)). `connectors` names the connectors in `server/connectors/<id>/` ([connector-format.md](connector-format.md)). `bundles`: libraries it carries its own copy of (`studio-common`), so the manager can warn when installed plugins carry different versions. |
+| `permissions` | Permissions it offers: `id`, `name` and `description` (English), `labels` and `descriptions` (de, es, fr, zh-CN), `defaultRoles` (given the permission on its first install only). See [Permissions and guards](#permissions-and-guards). |
 | `settings` | Files in its own folder that hold an administrator's settings. They are carried over on upgrade and roll back. |
 | `data` | Folders that hold user data or secrets (`root`: `system`, `plugin`, `kettle-home` or `repository`; `path`; `secret`). `repository` is the server's repository, with `path` below `etc/` (`etc/datasets/secure/vfs-connections.json`); the apply step can't reach it, so it writes the path to `.plugin-manager/repository-cleanup.json` and the server deletes it once its repository is up (CWBA-573). An install of the same plugin before that cancels it. Removing the plugin never deletes them unless "Remove data too" is chosen. |
 | `pdi.folder` | Folder name under the Kettle plugins folder, when it isn't the id. |
@@ -70,6 +70,57 @@ meet `>=1.0.0`, `>=11.1.0.0` and `^0.2.0`.
 
 Only ids the plugin owns. Some overlay ids are shared on purpose: every Studio plugin adds to the overlay `launch`.
 Shared ids are left out, or every such plugin would clash with the others.
+
+### Permissions and guards
+
+A plugin offers permissions, and says which of its items each one guards (CWBA-1112). The server lists the permissions
+on the Roles screen in the user's language, gives them to `defaultRoles` the first time the plugin is installed (never
+again: an administrator who takes one away keeps it away), and enforces the guards itself: an item the user may not
+see is hidden, and a REST call they may not make is refused with 403. No plugin code is needed for that.
+
+An entry of `contentTypes`, `menus`, `adminTabs`, `newItems`, `scheduleTypes` or `restPaths` is either a string (open
+to everyone, as before) or an object with its id (`path` for a REST path) and `guards`, the permission each action
+needs:
+
+| Kind | `view` | `run` | `edit` |
+| --- | --- | --- | --- |
+| `contentTypes` | listed in browse and search, opened read-only | run, schedule, export | create, edit, save, publish |
+| `menus`, `adminTabs` | shown | | |
+| `newItems` (the overlay item's `helix-item` id) | | | shown |
+| `scheduleTypes` (schedules that aren't a file) | | offered | |
+| `restPaths` | by `methods` | by `methods` | by `methods` |
+
+- An action the item doesn't name takes the next weaker one it names: `edit` from `run`, `run` from `view`.
+- Every action also needs `view`'s permission, so a user who may edit but not view sees nothing.
+- A REST path's `methods` maps HTTP methods to actions: `{"POST": "run"}` for a path where a POST starts a run. A
+  method it doesn't name needs `view` for GET, HEAD and OPTIONS, and `edit` for the others. Part of a path that needs
+  other permissions is another entry with the longer path: the longest match decides.
+
+```json
+"provides": {
+  "contentTypes": [{ "id": "ktr", "guards": { "view": "pipelines.use", "edit": "pipelines.design" } }],
+  "restPaths": [
+    { "path": "/api/pipeline-runs", "guards": { "view": "pipelines.use", "run": "pipelines.use" }, "methods": { "POST": "run" } }
+  ]
+},
+"permissions": [
+  { "id": "pipelines.use", "name": "Use pipelines", "labels": { "de": "Pipelines verwenden", "es": "…", "fr": "…", "zh-CN": "…" },
+    "defaultRoles": ["Data Engineer"] }
+]
+```
+
+The manager refuses at staging: a guard naming a permission the plugin doesn't declare, an action the kind doesn't
+have, a `methods` entry that isn't an HTTP method or whose action nothing guards, a label in another language or longer
+than 80 characters, and a permission declared twice. `examples/permission-test-plugin.json` has one guarded item of each
+kind.
+
+A plugin's own code checks a permission with `PermissionService` (`org.pentaho.helix.permissions`), found with
+`PentahoSystem.get( PermissionService.class )`: `isAllowed`, `require` (throws `PermissionDeniedException`, HTTP 403)
+and `isAllowed( item, action )` for an item's guards. A permission no installed plugin declares is never held, also by
+administrators. A `null` service is an older server: treat every permission as not held.
+
+Older Plugin Managers refuse a manifest that uses guards, `newItems`, `scheduleTypes` or permission labels (unknown
+key), so such a plugin states the Helix version that reads them in `requires.helix`.
 
 ## Today's plugins, described
 

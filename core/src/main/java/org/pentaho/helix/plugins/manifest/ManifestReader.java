@@ -8,9 +8,16 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.regex.Pattern;
 import org.pentaho.helix.plugins.PackageRefusedException;
 import org.pentaho.helix.plugins.Refusal.Reason;
@@ -143,31 +150,48 @@ public final class ManifestReader {
       c.fail( "a " + kind.json() + " plugin must state requires.kettle, the Kettle lines it is built for" );
     }
 
+    // permissions first: the guards in provides name them (CWBA-1113)
+    List<Manifest.Permission> permissions = c.objects( root, "permissions", "permissions", ( n ) -> {
+      c.only( n, "permissions[].", "id", "name", "defaultRoles", "description", "labels", "descriptions" );
+      String pid = c.text( n, "id", PERMISSION, true );
+      String where = "permissions[" + pid + "]";
+      return new Manifest.Permission( pid, c.text( n, "name", 1, 80, true ),
+        c.strings( n, "defaultRoles", where + ".defaultRoles", Pattern.compile( "^.+$" ), false ),
+        c.text( n, "description", 0, 1000, false ),
+        translations( c, n, "labels", where + ".labels", 80 ),
+        translations( c, n, "descriptions", where + ".descriptions", 1000 ) );
+    } );
+    Set<String> declared = new HashSet<>();
+    for ( Manifest.Permission permission : permissions ) {
+      if ( permission.id() != null && !declared.add( permission.id() ) ) {
+        c.fail( "permissions names " + permission.id() + " twice" );
+      }
+    }
+
     Manifest.Provides provides = Manifest.Provides.NOTHING;
     JsonNode p = c.object( root, "provides" );
     if ( p != null ) {
       c.only( p, "provides.", "contentTypes", "menus", "adminTabs", "restPaths", "steps", "jobEntries", "bundles",
-        "connectors" );
+        "connectors", "newItems", "scheduleTypes" );
       List<Manifest.Bundle> bundles = c.objects( p, "bundles", "provides.bundles", ( n ) -> {
         c.only( n, "provides.bundles[].", "id", "version" );
         return new Manifest.Bundle( c.text( n, "id", PLUGIN_ID, true ), c.version( n, "version", true ) );
       } );
+      List<Manifest.Guarded> guarded = new ArrayList<>();
       provides = new Manifest.Provides(
-        c.strings( p, "contentTypes", "provides.contentTypes", NAME, true ),
-        c.strings( p, "menus", "provides.menus", NAME, true ),
-        c.strings( p, "adminTabs", "provides.adminTabs", NAME, true ),
-        c.strings( p, "restPaths", "provides.restPaths", REST_PATH, true ),
+        items( c, p, Manifest.ItemKind.CONTENT_TYPE, NAME, declared, guarded ),
+        items( c, p, Manifest.ItemKind.MENU, NAME, declared, guarded ),
+        items( c, p, Manifest.ItemKind.ADMIN_TAB, NAME, declared, guarded ),
+        items( c, p, Manifest.ItemKind.REST_PATH, REST_PATH, declared, guarded ),
         c.strings( p, "steps", "provides.steps", NAME, true ),
         c.strings( p, "jobEntries", "provides.jobEntries", NAME, true ),
         bundles,
-        c.strings( p, "connectors", "provides.connectors", PLUGIN_ID, true ) );
+        c.strings( p, "connectors", "provides.connectors", PLUGIN_ID, true ),
+        items( c, p, Manifest.ItemKind.NEW_ITEM, NAME, declared, guarded ),
+        items( c, p, Manifest.ItemKind.SCHEDULE_TYPE, NAME, declared, guarded ),
+        List.copyOf( guarded ) );
     }
 
-    List<Manifest.Permission> permissions = c.objects( root, "permissions", "permissions", ( n ) -> {
-      c.only( n, "permissions[].", "id", "name", "defaultRoles" );
-      return new Manifest.Permission( c.text( n, "id", PERMISSION, true ), c.text( n, "name", 1, 80, true ),
-        c.strings( n, "defaultRoles", "permissions[].defaultRoles", Pattern.compile( "^.+$" ), false ) );
-    } );
     List<String> settings = c.strings( root, "settings", "settings", RELATIVE_PATH, true );
     List<Manifest.DataFolder> data = c.objects( root, "data", "data", ( n ) -> {
       c.only( n, "data[].", "root", "path", "secret" );
@@ -200,4 +224,151 @@ public final class ManifestReader {
     return new Manifest( manifestVersion, id, name, version, vendor, description, kind, license, requires, provides,
       permissions, settings, data, pdiFolder, safety );
   }
+
+  /** Texts in the other {@link Manifest#LANGUAGES}, keyed by language: {"de": "…", "zh-CN": "…"}. */
+  private static Map<String, String> translations( JsonCheck c, JsonNode node, String field, String label, int max ) {
+    JsonNode v = c.object( node, field );
+    if ( v == null ) {
+      return Map.of();
+    }
+    Map<String, String> out = new LinkedHashMap<>();
+    for ( Iterator<Map.Entry<String, JsonNode>> it = v.fields(); it.hasNext(); ) {
+      Map.Entry<String, JsonNode> e = it.next();
+      if ( !Manifest.LANGUAGES.contains( e.getKey() ) ) {
+        c.fail( label + " has a language Helix doesn't offer: " + e.getKey() + " (de, es, fr or zh-CN; English is name)" );
+      } else if ( !e.getValue().isTextual() || e.getValue().textValue().isBlank()
+        || e.getValue().textValue().length() > max ) {
+        c.fail( label + "." + e.getKey() + " must be text of 1 to " + max + " characters" );
+      } else {
+        out.put( e.getKey(), e.getValue().textValue() );
+      }
+    }
+    return Map.copyOf( out );
+  }
+
+  /**
+   * One guardable list of {@code provides}: each entry a string (open to everyone) or an object with its id (a REST
+   * path: path) and the permissions guarding it (CWBA-1113). Returns the ids; adds the objects' guards to {@code out}.
+   */
+  private static List<String> items( JsonCheck c, JsonNode provides, Manifest.ItemKind kind, Pattern pattern,
+                                     Set<String> declared, List<Manifest.Guarded> out ) {
+    JsonNode v = provides.get( kind.key() );
+    if ( v == null ) {
+      return List.of();
+    }
+    String label = "provides." + kind.key();
+    if ( !v.isArray() ) {
+      c.fail( label + " must be a list" );
+      return List.of();
+    }
+    boolean rest = kind == Manifest.ItemKind.REST_PATH;
+    String idField = rest ? "path" : "id";
+    List<String> ids = new ArrayList<>();
+    Set<String> seen = new HashSet<>();
+    for ( JsonNode e : v ) {
+      String id;
+      if ( e.isTextual() ) {
+        id = e.textValue();
+      } else if ( e.isObject() ) {
+        if ( rest ) {
+          c.only( e, label + "[].", "path", "guards", "methods" );
+        } else {
+          c.only( e, label + "[].", "id", "guards" );
+        }
+        JsonNode i = e.get( idField );
+        id = i != null && i.isTextual() ? i.textValue() : null;
+      } else {
+        c.fail( label + " entries must be strings or objects" );
+        continue;
+      }
+      if ( id == null || !pattern.matcher( id ).matches() ) {
+        c.fail( label + " has a value that isn't allowed: " + ( id == null ? e : id ) );
+        continue;
+      }
+      if ( !seen.add( id ) ) {
+        c.fail( label + " names " + id + " twice" );
+        continue;
+      }
+      ids.add( id );
+      if ( e.isObject() ) {
+        Manifest.Guarded g = guards( c, e, kind, id, label + "[" + id + "]", declared );
+        if ( g != null ) {
+          out.add( g );
+        }
+      }
+    }
+    return List.copyOf( ids );
+  }
+
+  private static Manifest.Guarded guards( JsonCheck c, JsonNode item, Manifest.ItemKind kind, String id, String where,
+                                          Set<String> declared ) {
+    String allowed = kind.actions().stream().sorted().map( Manifest.Action::json ).collect( Collectors.joining( ", " ) );
+    JsonNode gs = item.get( "guards" );
+    if ( gs == null || !gs.isObject() || gs.isEmpty() ) {
+      c.fail( where + ".guards must name the permission for at least one action (" + allowed + ")" );
+      return null;
+    }
+    Map<Manifest.Action, String> guards = new EnumMap<>( Manifest.Action.class );
+    boolean ok = true;
+    for ( Iterator<Map.Entry<String, JsonNode>> it = gs.fields(); it.hasNext(); ) {
+      Map.Entry<String, JsonNode> e = it.next();
+      Manifest.Action action = action( e.getKey() );
+      JsonNode value = e.getValue();
+      if ( action == null || !kind.actions().contains( action ) ) {
+        c.fail( where + ".guards." + e.getKey() + " isn't an action this kind of item has (" + allowed + ")" );
+        ok = false;
+      } else if ( !value.isTextual() || !PERMISSION.matcher( value.textValue() ).matches() ) {
+        c.fail( where + ".guards." + e.getKey() + " must be a permission id" );
+        ok = false;
+      } else if ( !declared.contains( value.textValue() ) ) {
+        c.fail( where + ".guards." + e.getKey() + " names " + value.textValue()
+          + ", which this plugin's permissions don't declare" );
+        ok = false;
+      } else {
+        guards.put( action, value.textValue() );
+      }
+    }
+    Map<String, Manifest.Action> methods = new LinkedHashMap<>();
+    JsonNode ms = item.get( "methods" );
+    if ( ms != null ) {
+      if ( !ms.isObject() ) {
+        c.fail( where + ".methods must be an object: {\"POST\": \"run\"}" );
+        return null;
+      }
+      for ( Iterator<Map.Entry<String, JsonNode>> it = ms.fields(); it.hasNext(); ) {
+        Map.Entry<String, JsonNode> e = it.next();
+        Manifest.Action action = e.getValue().isTextual() ? action( e.getValue().textValue() ) : null;
+        if ( !Manifest.HTTP_METHODS.contains( e.getKey() ) ) {
+          c.fail( where + ".methods has " + e.getKey() + ", which isn't an HTTP method (GET, HEAD, OPTIONS, POST, PUT,"
+            + " PATCH, DELETE)" );
+          ok = false;
+        } else if ( action == null ) {
+          c.fail( where + ".methods." + e.getKey() + " must be view, run or edit" );
+          ok = false;
+        } else {
+          methods.put( e.getKey(), action );
+        }
+      }
+    }
+    if ( !ok ) {
+      return null;
+    }
+    Manifest.Guarded g = new Manifest.Guarded( kind, id, guards, methods );
+    for ( Map.Entry<String, Manifest.Action> m : methods.entrySet() ) {
+      if ( g.permissionFor( m.getValue() ).isEmpty() ) {
+        c.fail( where + ".methods." + m.getKey() + " needs " + m.getValue().json() + ", which nothing in guards covers" );
+      }
+    }
+    return g;
+  }
+
+  private static Manifest.Action action( String text ) {
+    for ( Manifest.Action a : Manifest.Action.values() ) {
+      if ( a.json().equals( text ) ) {
+        return a;
+      }
+    }
+    return null;
+  }
+
 }
