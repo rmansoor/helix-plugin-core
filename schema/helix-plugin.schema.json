@@ -315,7 +315,13 @@
       "required": ["id"],
       "properties": {
         "id": { "$ref": "#/$defs/pluginId" },
-        "version": { "$ref": "#/$defs/range" }
+        "version": { "$ref": "#/$defs/range" },
+        "permissions": {
+          "description": "Permissions that plugin declares and this plugin's guards use (CWBA-1116). They stay that plugin's: only it seeds them and names their default roles, and this plugin may not declare them too.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/permissionId" }
+        }
       }
     }
   }

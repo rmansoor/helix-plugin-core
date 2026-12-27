@@ -155,6 +155,59 @@ class ResolverTest {
     assertEquals( List.of( Reason.MISSING_PLUGIN ), reasons( Resolver.check( pipelines, t ) ) );
   }
 
+  /** studio-pipelines needing permission-test-plugin and guarding its menu with one of that plugin's permissions. */
+  static Manifest usingPtest( String... permissions ) throws Exception {
+    return example( "studio-pipelines", m -> {
+      ObjectNode need = m.with( "requires" ).withArray( "plugins" ).addObject().put( "id", "permission-test-plugin" );
+      com.fasterxml.jackson.databind.node.ArrayNode list = need.putArray( "permissions" );
+      for ( String p : permissions ) {
+        list.add( p );
+      }
+    } );
+  }
+
+  @Test
+  void aPluginUsingARequiredPluginsPermissionNeedsThatPluginToDeclareIt() throws Exception {
+    // CWBA-1116
+    Manifest ptest = example( "permission-test-plugin" );
+    Resolver.Target t = new Resolver.Target( Version.parse( "1.0.0" ), "11.1", 21, List.of(),
+      List.of( example( "studio-common" ), ptest ) );
+    assertEquals( List.of(), Resolver.check( usingPtest( "ptest.use" ), t ).refusals() );
+
+    Resolver.Result r = Resolver.check( usingPtest( "ptest.gone" ), t );
+    assertEquals( List.of( Reason.MISSING_PLUGIN ), reasons( r ) );
+    assertTrue( r.refusals().get( 0 ).message().contains( "uses the permission ptest.gone of permission-test-plugin" ),
+      r.refusals().get( 0 ).message() );
+
+    Resolver.Target without = new Resolver.Target( Version.parse( "1.0.0" ), "11.1", 21, List.of(),
+      List.of( example( "studio-common" ) ) );
+    assertEquals( List.of( Reason.MISSING_PLUGIN ), reasons( Resolver.check( usingPtest( "ptest.use" ), without ) ) );
+  }
+
+  @Test
+  void refusesAnUpgradeThatDropsAPermissionAnotherPluginUses() throws Exception {
+    // studio-common 0.2.0 declares common.use; studio-pipelines takes it; an upgrade without it would break the guard
+    Manifest common = example( "studio-common", m -> m.putArray( "permissions" ).addObject()
+      .put( "id", "common.use" ).put( "name", "Use common" ) );
+    Manifest pipelines = example( "studio-pipelines", m -> {
+      m.with( "requires" ).withArray( "plugins" ).forEach( need -> {
+        if ( "studio-common".equals( need.path( "id" ).asText() ) ) {
+          ( (ObjectNode) need ).putArray( "permissions" ).add( "common.use" );
+        }
+      } );
+    } );
+    Resolver.Target t = new Resolver.Target( Version.parse( "1.0.0" ), "11.1", 21, List.of(), List.of( common ) );
+    assertEquals( List.of(), Resolver.check( pipelines, t ).refusals() );
+
+    Resolver.Target installed = new Resolver.Target( Version.parse( "1.0.0" ), "11.1", 21, List.of(),
+      List.of( common, pipelines ) );
+    Manifest withoutIt = example( "studio-common", m -> m.put( "version", "0.2.1" ) );
+    Resolver.Result r = Resolver.check( withoutIt, installed );
+    assertEquals( List.of( Reason.MISSING_PLUGIN ), reasons( r ) );
+    assertTrue( r.refusals().get( 0 ).message().contains( "uses the permission common.use of studio-common" ),
+      r.refusals().get( 0 ).message() );
+  }
+
   @Test
   void refusesAnUpgradeThatBreaksAPluginThatNeedsIt() throws Exception {
     Manifest common1 = example( "studio-common", x -> x.put( "version", "1.0.0" ) );

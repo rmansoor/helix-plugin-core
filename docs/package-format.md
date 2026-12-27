@@ -50,7 +50,7 @@ for each kind are in [examples/](../examples).
 | `requires.kettle` | Kettle lines its PDI part is built for (`["10.1", "11.1"]`). Required for `pdi` and `both`. |
 | `requires.java` | Lowest Java feature version. |
 | `requires.libraries` | Server libraries it needs, checked against the server's `provides.json` (CWBA-554): `name`, a `version` range and optionally the `sha256` of accepted builds (the patched libraries keep one SNAPSHOT version, so the version alone can't tell a patched jar from a stock one). |
-| `requires.plugins` | Other plugins that must be installed: `id` and a `version` range. |
+| `requires.plugins` | Other plugins that must be installed: `id`, a `version` range, and `permissions`: permissions that plugin declares and this one's guards use (see [Permissions of a required plugin](#permissions-of-a-required-plugin)). |
 | `provides` | `contentTypes`, `menus`, `adminTabs`, `newItems`, `scheduleTypes`, `restPaths`, `steps`, `jobEntries`, `connectors`: what it adds, so the manager can refuse two plugins that claim the same thing. An entry of the first six may be an object naming the permissions that guard it (see [Permissions and guards](#permissions-and-guards)). `connectors` names the connectors in `server/connectors/<id>/` ([connector-format.md](connector-format.md)). `designerOverlays` lists the Pipeline Designer overlays it ships for its own `steps` and `jobEntries`, as `{"kind": "step" or "entry", "id": ...}`; each must be in a jar of `pdi/` ([designer-overlays.md](designer-overlays.md)). `bundles`: libraries it carries its own copy of (`studio-common`), so the manager can warn when installed plugins carry different versions. |
 | `permissions` | Permissions it offers: `id`, `name` and `description` (English), `labels` and `descriptions` (de, es, fr, zh-CN), `defaultRoles` (given the permission on its first install only). See [Permissions and guards](#permissions-and-guards). |
 | `settings` | Files in its own folder that hold an administrator's settings. They are carried over on upgrade and roll back. |
@@ -123,6 +123,29 @@ administrators. A `null` service is an older server: treat every permission as n
 
 Older Plugin Managers refuse a manifest that uses guards, `newItems`, `scheduleTypes` or permission labels (unknown
 key), so such a plugin states the Helix version that reads them in `requires.helix`.
+
+#### Permissions of a required plugin
+
+One product can be two plugins: a runtime that opens a file type and a designer that adds a New item and its own file
+type. Both should follow the same permissions (CWBA-1116). A guard may therefore name a permission of a plugin this one
+requires, when that `requires.plugins` entry lists it in `permissions`:
+
+```json
+"requires": {
+  "plugins": [{ "id": "reporting", "version": ">=1.0.0", "permissions": ["reporting.use", "reporting.design"] }]
+},
+"provides": {
+  "contentTypes": [{ "id": "xtable", "guards": { "view": "reporting.use", "edit": "reporting.design" } }]
+}
+```
+
+- The permission stays the declaring plugin's. Only that plugin seeds it and names its default roles, and its labels
+  come from that plugin's manifest. The requiring plugin may not declare it too; the reader refuses that.
+- The reader refuses a guard naming a permission that the plugin neither declares nor lists under `requires.plugins`.
+- At staging, the manager refuses a plugin whose required plugin is missing or doesn't declare a listed permission.
+  It also refuses an upgrade of the required plugin that drops a permission another plugin lists.
+- If the declaring plugin is removed or turned off, its permission is undefined, so every guard that names it
+  refuses, also for administrators. The requiring plugin's items stay closed until the declaring plugin is back.
 
 ## Today's plugins, described
 

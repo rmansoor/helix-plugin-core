@@ -66,7 +66,20 @@ public record Manifest(
 
   public record LibraryRequirement( String name, VersionRange version, List<String> sha256 ) { }
 
-  public record PluginRequirement( String id, VersionRange version ) { }
+  /**
+   * Another plugin this one needs. {@code permissions} are permissions that plugin declares and this one's guards use
+   * (CWBA-1116): they stay that plugin's, which seeds them and names their default roles.
+   */
+  public record PluginRequirement( String id, VersionRange version, List<String> permissions ) {
+
+    public PluginRequirement {
+      permissions = permissions == null ? List.of() : List.copyOf( permissions );
+    }
+
+    public PluginRequirement( String id, VersionRange version ) {
+      this( id, version, List.of() );
+    }
+  }
 
   /**
    * What the plugin adds. The lists hold the items' ids (for a REST path, the path), whether the manifest wrote them as
