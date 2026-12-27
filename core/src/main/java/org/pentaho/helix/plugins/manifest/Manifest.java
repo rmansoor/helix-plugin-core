@@ -29,7 +29,19 @@ public record Manifest(
   List<String> settings,
   List<DataFolder> data,
   String pdiFolder,
-  List<String> safety ) {
+  List<String> safety,
+  List<String> replaces ) {
+
+  /**
+   * Without {@code replaces}: manifests read before it existed (CWBA-1113). {@code replaces} names the ids this plugin
+   * had before a rename; the permissions kept for those ids pass to it.
+   */
+  public Manifest( int manifestVersion, String id, String name, Version version, String vendor, String description,
+                   Kind kind, String license, Requires requires, Provides provides, List<Permission> permissions,
+                   List<String> settings, List<DataFolder> data, String pdiFolder, List<String> safety ) {
+    this( manifestVersion, id, name, version, vendor, description, kind, license, requires, provides, permissions,
+      settings, data, pdiFolder, safety, List.of() );
+  }
 
   public enum Kind {
     SERVER, PDI, BOTH, LIBRARY;
