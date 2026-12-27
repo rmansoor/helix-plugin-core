@@ -84,6 +84,25 @@ Numbers refer to the connector design, section 9.
 Point 9 of the design (a pooled `DataSource`, Mondrian, a report under `JdbcPolicy` and Kettle Table input/output on
 the connector) needs a running server, so it runs in the platform's tests, not here.
 
+### The package checks without a database (CWBA-1108)
+
+`ConnectorConformance` needs the test database before any check runs. A connector whose database test can't run in a
+build (a cloud database, a driver the customer installs) would then run no check at all, not even of its package. So
+the kit also has `PackageConformance`. It runs checks 1 (package, SBOM, signature), 2 (own class loader) and 8 (unloads
+and loads again, without a connection) with no database. Run it for every connector, as well as the connector's own
+test.
+
+- **As it is, from the testkit jar:** Maven failsafe's `dependenciesToScan` with
+  `org.pentaho.helix:connector-testkit` and an include of `**/PackageConformance.class`. It reads these system properties:
+  - `connector.id`: the connector's id;
+  - `helix.connector.hpk`: the built package; without it, it builds one from `connector.manifest`, `connector.version`,
+    `connector.server`, `connector.sbom` and `connector.out`, as build-hpk does;
+  - `helix.connector.trustedKeys`: the trusted-keys file. With it, an unsigned package fails, because allow-unsigned is off.
+- **Or extend it:** override `connectorId()` and `pluginPackage()`.
+
+No driver the customer installs is supplied here, so a connector waiting for one has its class loader and unload checks
+skipped. Its package, SBOM and signature checks still run.
+
 ## 3. Run it in CI
 
 ```yaml
