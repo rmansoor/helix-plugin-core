@@ -45,12 +45,17 @@ class CustomerDriversTest {
 
   /** The fake driver jar, with {@code version} in its manifest when not null. */
   Path driverJar( Path to, int build, String version ) throws Exception {
+    return driverJar( to, build, Attributes.Name.IMPLEMENTATION_VERSION, version );
+  }
+
+  /** The fake driver jar, with the manifest attribute {@code name} set to {@code version} when not null. */
+  Path driverJar( Path to, int build, Attributes.Name name, String version ) throws Exception {
     Path plain = FakeDrivers.jar( work, Files.createTempDirectory( work, "j" ).resolve( "plain.jar" ), build );
     Files.createDirectories( to.getParent() );
     Manifest m = new Manifest();
     m.getMainAttributes().put( Attributes.Name.MANIFEST_VERSION, "1.0" );
     if ( version != null ) {
-      m.getMainAttributes().put( Attributes.Name.IMPLEMENTATION_VERSION, version );
+      m.getMainAttributes().put( name, version );
     }
     try ( JarFile in = new JarFile( plain.toFile() ); OutputStream o = Files.newOutputStream( to );
           JarOutputStream j = new JarOutputStream( o, m ) ) {
@@ -116,6 +121,36 @@ class CustomerDriversTest {
     Path notJar = Files.writeString( work.resolve( "vendordb-9.jar" ), "not a jar" );
     assertEquals( "not a jar file",
       assertInstanceOf( Refused.class, CustomerDrivers.check( d, "vendordb-9.jar", notJar ) ).reason() );
+  }
+
+  /** CWBA-1144: Teradata's manifest says 20.00.00.62, which the version parser refuses: a refusal, never an exception. */
+  @Test
+  void aManifestVersionWithLeadingZerosIsRefusedNotAnError() throws Exception {
+    ConnectorDescriptor.Driver d = driver( "{\"versions\":\">=17.20.0 <21.0.0\"}" );
+    Path jar = driverJar( work.resolve( "vendordb-20.jar" ), 20, "20.00.00.62" );
+    String reason = assertInstanceOf( Refused.class, CustomerDrivers.check( d, "vendordb-20.jar", jar ) ).reason();
+    assertEquals( "its manifest version (20.00.00.62) is not one this check can compare with the accepted versions, and "
+      + "its checksum (" + CustomerDrivers.sha256( jar ) + ") is not one of the accepted builds", reason );
+  }
+
+  /** The same build is accepted by its checksum, with or without a range beside it (how the Teradata connector lists it). */
+  @Test
+  void aListedChecksumAcceptsAManifestVersionTheRangeCantRead() throws Exception {
+    Path jar = driverJar( work.resolve( "vendordb-20.jar" ), 20, "20.00.00.62" );
+    String sha = CustomerDrivers.sha256( jar );
+    assertInstanceOf( Accepted.class, CustomerDrivers.check( driver( "{\"sha256\":[\"" + sha + "\"]}" ), "vendordb-20.jar",
+      jar ) );
+    assertInstanceOf( Accepted.class, CustomerDrivers.check( driver( "{\"versions\":\">=17.20.0 <21.0.0\",\"sha256\":[\"" + sha
+      + "\"]}" ), "vendordb-20.jar", jar ) );
+  }
+
+  /** CWBA-1144: Db2's jcc says Bundle-Version 1.4.0 for every build: its own version is read, and it is out of range. */
+  @Test
+  void aBundleVersionThatIsNotTheDriversIsRefusedWithThatVersion() throws Exception {
+    ConnectorDescriptor.Driver d = driver( "{\"versions\":\">=11.5.0 <13.0.0\"}" );
+    Path jar = driverJar( work.resolve( "vendordb-12.jar" ), 12, new Attributes.Name( "Bundle-Version" ), "1.4.0" );
+    assertEquals( "version 1.4.0 is not one the connector accepts (>=11.5.0 <13.0.0)",
+      assertInstanceOf( Refused.class, CustomerDrivers.check( d, "vendordb-12.jar", jar ) ).reason() );
   }
 
   @Test
