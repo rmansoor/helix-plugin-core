@@ -172,24 +172,28 @@ public final class ManifestReader {
     JsonNode p = c.object( root, "provides" );
     if ( p != null ) {
       c.only( p, "provides.", "contentTypes", "menus", "adminTabs", "restPaths", "steps", "jobEntries", "bundles",
-        "connectors", "newItems", "scheduleTypes" );
+        "connectors", "newItems", "scheduleTypes", "designerOverlays" );
       List<Manifest.Bundle> bundles = c.objects( p, "bundles", "provides.bundles", ( n ) -> {
         c.only( n, "provides.bundles[].", "id", "version" );
         return new Manifest.Bundle( c.text( n, "id", PLUGIN_ID, true ), c.version( n, "version", true ) );
       } );
       List<Manifest.Guarded> guarded = new ArrayList<>();
+      List<String> steps = c.strings( p, "steps", "provides.steps", NAME, true );
+      List<String> jobEntries = c.strings( p, "jobEntries", "provides.jobEntries", NAME, true );
+      List<Manifest.DesignerOverlay> overlays = designerOverlays( c, p, steps, jobEntries );
       provides = new Manifest.Provides(
         items( c, p, Manifest.ItemKind.CONTENT_TYPE, NAME, declared, guarded ),
         items( c, p, Manifest.ItemKind.MENU, NAME, declared, guarded ),
         items( c, p, Manifest.ItemKind.ADMIN_TAB, NAME, declared, guarded ),
         items( c, p, Manifest.ItemKind.REST_PATH, REST_PATH, declared, guarded ),
-        c.strings( p, "steps", "provides.steps", NAME, true ),
-        c.strings( p, "jobEntries", "provides.jobEntries", NAME, true ),
+        steps,
+        jobEntries,
         bundles,
         c.strings( p, "connectors", "provides.connectors", PLUGIN_ID, true ),
         items( c, p, Manifest.ItemKind.NEW_ITEM, NAME, declared, guarded ),
         items( c, p, Manifest.ItemKind.SCHEDULE_TYPE, NAME, declared, guarded ),
-        List.copyOf( guarded ) );
+        List.copyOf( guarded ),
+        overlays );
     }
 
     List<String> settings = c.strings( root, "settings", "settings", RELATIVE_PATH, true );
@@ -376,4 +380,41 @@ public final class ManifestReader {
     return null;
   }
 
+
+  /**
+   * {@code provides.designerOverlays} (CWDI-507): each {@code {"kind": "step" | "entry", "id": ...}}, for one of the
+   * plugin's own {@code steps} or {@code jobEntries}, once.
+   */
+  private static List<Manifest.DesignerOverlay> designerOverlays( JsonCheck c, JsonNode provides, List<String> steps,
+                                                                   List<String> jobEntries ) {
+    List<Manifest.DesignerOverlay> out = new ArrayList<>();
+    c.objects( provides, "designerOverlays", "provides.designerOverlays",
+      ( n ) -> {
+        c.only( n, "provides.designerOverlays[].", "kind", "id" );
+        String kindText = c.text( n, "kind", null, true );
+        String id = c.text( n, "id", NAME, true );
+        com.crosswalkdata.helix.plugins.designer.OverlayFormat.Kind kind =
+          com.crosswalkdata.helix.plugins.designer.OverlayFormat.Kind.of( kindText );
+        if ( kindText != null && kind == null ) {
+          c.fail( "provides.designerOverlays[].kind must be step or entry, not " + kindText );
+        }
+        if ( kind != null && id != null ) {
+          out.add( new Manifest.DesignerOverlay( kind, id ) );
+        }
+        return n;
+      } );
+    List<Manifest.DesignerOverlay> seen = new ArrayList<>();
+    for ( Manifest.DesignerOverlay o : out ) {
+      boolean step = o.kind() == com.crosswalkdata.helix.plugins.designer.OverlayFormat.Kind.STEP;
+      if ( !( step ? steps : jobEntries ).contains( o.id() ) ) {
+        c.fail( "provides.designerOverlays names the " + o.kind().key() + " " + o.id() + ", which isn't in provides."
+          + ( step ? "steps" : "jobEntries" ) + "; a plugin overlays only its own" );
+      } else if ( seen.contains( o ) ) {
+        c.fail( "provides.designerOverlays names the " + o.kind().key() + " " + o.id() + " twice" );
+      } else {
+        seen.add( o );
+      }
+    }
+    return List.copyOf( seen );
+  }
 }

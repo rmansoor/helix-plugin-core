@@ -140,6 +140,20 @@
         },
         "steps": { "$ref": "#/$defs/names", "description": "PDI step plugin ids." },
         "jobEntries": { "$ref": "#/$defs/names", "description": "PDI job entry plugin ids." },
+        "designerOverlays": {
+          "description": "Pipeline Designer overlays the plugin ships for its own steps and job entries (CWDI-507), each at META-INF/helix-designer/steps/<id>.json (entries: .../entries/<id>.json) in a jar of pdi/. Each id must be in steps (kind step) or jobEntries (kind entry). See docs/designer-overlays.md.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "id"],
+            "properties": {
+              "kind": { "enum": ["step", "entry"] },
+              "id": { "$ref": "#/$defs/name" }
+            }
+          }
+        },
         "connectors": {
           "description": "Connector ids it carries, one folder server/connectors/<id>/ with a connector.json each (see docs/connector-format.md).",
           "type": "array",
