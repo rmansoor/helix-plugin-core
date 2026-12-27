@@ -2,7 +2,6 @@ package org.pentaho.helix.connector.testkit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -10,10 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
-import java.io.InputStream;
 import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,8 +28,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -56,8 +50,6 @@ import org.pentaho.helix.plugins.connector.ConnectorDescriptor.Capability;
 import org.pentaho.helix.plugins.connector.ConnectorDescriptor.Kind;
 import org.pentaho.helix.plugins.connector.runtime.ConnectorRegistry;
 import org.pentaho.helix.plugins.pkg.PluginPackage;
-import org.pentaho.helix.plugins.sign.SignatureVerifier;
-import org.pentaho.helix.plugins.sign.TrustedKeys;
 
 /**
  * The connector conformance kit (CWBA-629). A connector's repository has one test class that extends this one, names
@@ -361,77 +353,21 @@ public abstract class ConnectorConformance {
   @Order( 1 )
   @DisplayName( "1. the package is valid and declares the connector" )
   void packageIsValid() throws Exception {
-    try ( PluginPackage pkg = PluginPackage.open( pluginPackage() ) ) {
-      assertNotNull( pkg.manifest().provides(), "the manifest has no provides" );
-      assertTrue( pkg.manifest().provides().connectors().contains( connectorId() ), "the manifest's "
-        + "provides.connectors doesn't list " + connectorId() );
-      assertTrue( pkg.connectors().stream().anyMatch( d -> d.id().equals( connectorId() ) ), "the package has no "
-        + "server/connectors/" + connectorId() + "/connector.json" );
-    }
+    PackageChecks.declaresConnector( pluginPackage(), connectorId() );
   }
 
   @Test
   @Order( 2 )
   @DisplayName( "1. the SBOM lists every jar in lib/" )
   void sbomListsEveryJar() throws Exception {
-    List<String> jars = new ArrayList<>();
-    Map<String, String> sums;
-    try ( PluginPackage pkg = PluginPackage.open( pluginPackage() ) ) {
-      sums = pkg.checksums();
-    }
-    String lib = PluginPackage.CONNECTORS + connectorId() + "/" + ConnectorDescriptor.LIB + "/";
-    sums.keySet().stream().filter( p -> p.startsWith( lib ) && p.endsWith( ".jar" ) ).forEach( jars::add );
-    JsonNode sbom;
-    try ( ZipFile zip = new ZipFile( pluginPackage().toFile() ) ) {
-      ZipEntry e = zip.getEntry( PluginPackage.SBOM );
-      assertNotNull( e, "no sbom.json" );
-      try ( InputStream in = zip.getInputStream( e ) ) {
-        sbom = new ObjectMapper().readTree( in );
-      }
-    }
-    List<JsonNode> components = new ArrayList<>();
-    flatten( sbom.path( "components" ), components );
-    List<String> missing = new ArrayList<>();
-    for ( String jar : jars ) {
-      String file = jar.substring( jar.lastIndexOf( '/' ) + 1 );
-      String sha = sums.get( jar );
-      boolean listed = components.stream().anyMatch( c -> listsJar( c, file, sha ) );
-      if ( !listed ) {
-        missing.add( file );
-      }
-    }
-    assertEquals( List.of(), missing, "jars in lib/ that sbom.json doesn't list (by SHA-256, or by name-version.jar)" );
-  }
-
-  private static void flatten( JsonNode list, List<JsonNode> out ) {
-    for ( JsonNode c : list ) {
-      out.add( c );
-      flatten( c.path( "components" ), out );
-    }
-  }
-
-  private static boolean listsJar( JsonNode c, String file, String sha ) {
-    for ( JsonNode h : c.path( "hashes" ) ) {
-      if ( "SHA-256".equalsIgnoreCase( h.path( "alg" ).asText() ) && sha != null && sha.equalsIgnoreCase( h.path(
-        "content" ).asText() ) ) {
-        return true;
-      }
-    }
-    String name = c.path( "name" ).asText( "" );
-    String version = c.path( "version" ).asText( "" );
-    return !name.isEmpty() && ( file.equals( name + "-" + version + ".jar" ) || file.equals( name + ".jar" ) );
+    PackageChecks.sbomListsEveryJar( pluginPackage(), connectorId() );
   }
 
   @Test
   @Order( 3 )
   @DisplayName( "1. the package is signed by a trusted key" )
   void packageIsSigned() throws Exception {
-    String keys = System.getProperty( TRUSTED_KEYS );
-    assumeTrue( keys != null && !keys.isBlank(), "no " + TRUSTED_KEYS + ": an unsigned build; the release workflow "
-      + "checks the signature" );
-    try ( PluginPackage pkg = PluginPackage.open( pluginPackage() ) ) {
-      assertTrue( SignatureVerifier.verify( pkg, TrustedKeys.read( Path.of( keys ) ), false ).signed() );
-    }
+    PackageChecks.signedByTrustedKey( pluginPackage() );
   }
 
   // ---- 2. isolation
@@ -440,32 +376,8 @@ public abstract class ConnectorConformance {
   @Order( 10 )
   @DisplayName( "2. the connector loads in its own class loader and sees only the SPI" )
   void loadsInItsOwnClassLoader() throws Exception {
-    // a package may hold several connectors; those waiting for a driver the customer installs (CWBA-772) aren't errors
-    java.util.Set<String> waiting = new java.util.HashSet<>();
-    registry.waiting().forEach( w -> waiting.add( w.descriptor().id() ) );
-    assertEquals( List.of(), registry.problems().stream()
-      .filter( p -> p.connectorId().equals( connectorId() ) || !waiting.contains( p.connectorId() ) ).toList(),
-      "the registry left connectors out" );
-    ClassLoader loader = connector.classLoader();
-    Class<?> own;
-    if ( descriptor.kind() == Kind.JDBC ) {
-      assumeTrue( !connector.descriptor().driver().source().equals( ConnectorDescriptor.Driver.Source.CUSTOMER )
-        || connector.driver().isPresent(), "a customer-supplied driver that isn't there" );
-      own = Class.forName( descriptor.jdbc().driverClass(), false, loader );
-    } else {
-      own = connector.source().orElseThrow().getClass();
-    }
-    assertSame( loader, own.getClassLoader(), own.getName() + " doesn't come from the connector's own jars" );
-    try {
-      Class<?> hosts = Class.forName( own.getName(), false, ConnectorConformance.class.getClassLoader() );
-      assertNotSame( hosts, own, "the connector uses the server's copy of " + own.getName() );
-    } catch ( ClassNotFoundException expected ) {
-      // the server doesn't have it at all: better still
-    }
-    assertSame( SourceConnector.class, loader.loadClass( SourceConnector.class.getName() ), "the SPI must be the "
-      + "server's" );
-    assertThrows( ClassNotFoundException.class, () -> loader.loadClass( ConnectorRegistry.class.getName() ),
-      "server classes other than the SPI are visible to the connector" );
+    PackageChecks.loadsInItsOwnClassLoader( registry, connector, connectorId(), false,
+      ConnectorConformance.class.getClassLoader() );
   }
 
   // ---- 3. Test connection
