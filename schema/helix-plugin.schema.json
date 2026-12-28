@@ -189,7 +189,8 @@
           "labels": { "description": "The label in Helix's other languages.", "$ref": "#/$defs/translations", "additionalProperties": { "maxLength": 80 } },
           "descriptions": { "description": "The description in Helix's other languages.", "$ref": "#/$defs/translations" },
           "defaultRoles": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-          "keepAccess": { "description": "Where the plugin's content was usable before this permission existed (an upgrade, or a plugin that ships with the server), the roles that could use content get it as well as defaultRoles, so nobody loses access. Default false: only defaultRoles get it. Never for permissions an administrator should hand out.", "type": "boolean" }
+          "keepAccess": { "description": "Where the plugin's content was usable before this permission existed (an upgrade, or a plugin that ships with the server), the roles that could use content get it as well as defaultRoles, so nobody loses access. Default false: only defaultRoles get it. Never for permissions an administrator should hand out.", "type": "boolean" },
+          "keepAccessFrom": { "description": "With keepAccess: the server permissions whose holders keep access (default: Read Content and Schedule Content). The server's own permissions only.", "type": "array", "uniqueItems": true, "minItems": 1, "items": { "enum": ["org.pentaho.helix.plugins.manage", "org.pentaho.platform.dataaccess.dataset.security.certify", "org.pentaho.platform.dataaccess.datasource.security.manage", "org.pentaho.repository.create", "org.pentaho.repository.execute", "org.pentaho.repository.read", "org.pentaho.repository.use-shared-connections", "org.pentaho.scheduler.execute", "org.pentaho.scheduler.manage", "org.pentaho.security.administerSecurity", "org.pentaho.security.publish"] } }
         }
       }
     },
