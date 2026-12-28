@@ -181,6 +181,21 @@ class ManifestGuardsTest {
     assertTrue( message.contains( "don't declare" ), message );
   }
 
+  @Test
+  void keepAccessIsReadAndDefaultsToFalse() throws Exception {
+    ObjectNode m = ManifestSchemaTest.example( EXAMPLE );
+    ( (ObjectNode) m.withArray( "permissions" ).get( 0 ) ).put( "keepAccess", true );
+    assertEquals( Set.of(), ManifestSchemaTest.errors( m ) );
+    Manifest read = ManifestReader.read( m );
+    assertTrue( read.permissions().get( 0 ).keepAccess() );
+    assertFalse( read.permissions().get( 1 ).keepAccess(), "not set: false" );
+  }
+
+  @Test
+  void bothRefuseAKeepAccessThatIsntTrueOrFalse() throws Exception {
+    refused( m -> ( (ObjectNode) m.withArray( "permissions" ).get( 0 ) ).put( "keepAccess", "yes" ) );
+  }
+
   /** CWBA-1116: a guard may use a permission of a plugin this one requires, when requires.plugins lists it. */
   static void takes( ObjectNode m, String plugin, String... permissions ) {
     ObjectNode need = m.with( "requires" ).withArray( "plugins" ).addObject().put( "id", plugin );

@@ -134,11 +134,24 @@ public record Manifest(
    * A permission the plugin offers (CWBA-1112). {@code name} and {@code description} are English; {@code labels} and
    * {@code descriptions} hold the other {@link #LANGUAGES}. {@code defaultRoles} get it on its first install only.
    */
+  /**
+   * A permission the plugin offers.
+   *
+   * @param keepAccess on a server where the plugin's content was usable before this permission existed (an upgrade, or
+   *                   a plugin that ships with the server), whether the roles that could use content get it, so nobody
+   *                   loses what they could do. False (the default): only {@code defaultRoles} get it, also then; for
+   *                   anything an administrator should hand out (CWBA-1116).
+   */
   public record Permission( String id, String name, List<String> defaultRoles, String description,
-                            Map<String, String> labels, Map<String, String> descriptions ) {
+                            Map<String, String> labels, Map<String, String> descriptions, boolean keepAccess ) {
 
     public Permission( String id, String name, List<String> defaultRoles ) {
-      this( id, name, defaultRoles, null, Map.of(), Map.of() );
+      this( id, name, defaultRoles, null, Map.of(), Map.of(), false );
+    }
+
+    public Permission( String id, String name, List<String> defaultRoles, String description,
+                       Map<String, String> labels, Map<String, String> descriptions ) {
+      this( id, name, defaultRoles, description, labels, descriptions, false );
     }
 
     /** The label in the locale's language, else English. */
