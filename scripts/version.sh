@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: Apache-2.0
 # Semantic versioning for this repository. VERSION (at the root) is the single source of truth; this
 # script copies it into every file that also carries the version, and checks that they agree.
 #

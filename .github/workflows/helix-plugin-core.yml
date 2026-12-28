@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: Apache-2.0
 name: helix-plugin-core
 
 # Builds and tests the Plugin Manager core library (CWBA-535). Pull requests and pushes to main; release.yml builds

@@ -1,3 +1,6 @@
+/* SPDX-FileCopyrightText: 2026 CrossWalk Data
+ * SPDX-License-Identifier: Apache-2.0 */
+
 package org.pentaho.helix.plugins;
 
 /** Facts about this library itself. The package format and checks follow in CWBA-551 and CWBA-552. */

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: Apache-2.0
 # Runs a build command, and runs it again (at most twice more) only when it failed downloading from a Maven
 # repository: Maven Central sometimes refuses or drops a download (HTTP 429, resets, time-outs). Any other failure,
 # such as a failing test or a compile error, fails at once, also when a download failed in the same run.

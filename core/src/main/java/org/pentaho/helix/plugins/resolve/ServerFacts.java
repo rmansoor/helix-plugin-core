@@ -1,3 +1,6 @@
+/* SPDX-FileCopyrightText: 2026 CrossWalk Data
+ * SPDX-License-Identifier: Apache-2.0 */
+
 package org.pentaho.helix.plugins.resolve;
 
 import com.fasterxml.jackson.databind.JsonNode;

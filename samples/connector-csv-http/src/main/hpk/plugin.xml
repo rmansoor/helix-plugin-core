@@ -1,1 +1,3 @@
+<!-- SPDX-FileCopyrightText: 2026 CrossWalk Data
+     SPDX-License-Identifier: Apache-2.0 -->
 <plugin name="connector-csv-http-sample" title="CSV files over HTTP (sample connector)"/>

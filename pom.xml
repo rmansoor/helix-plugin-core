@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 CrossWalk Data
+     SPDX-License-Identifier: Apache-2.0 -->
 <!--
   helix-plugin-core: the Helix Plugin Manager's shared code. One library used by the Helix server, the helix-plugins
   and pdi-plugins command lines, the PDI designer and Tray: the plugin package format, reading and checking packages,

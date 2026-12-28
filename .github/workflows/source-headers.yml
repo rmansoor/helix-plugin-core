@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: Apache-2.0
+# Every source file carries the CrossWalk Data SPDX header (Apache-2.0, the licence text in
+# LICENSES/), and none carries an upstream project's header. Files that keep what they have are listed in
+# .github/source-headers-exceptions.txt. The check is the provenance scanner of rmansoor/pentaho-platform (CWBA-912),
+# fetched at a pinned commit and checked against its sha256.
+name: source-headers
+
+on:
+  pull_request:
+  push:
+    branches: [ main, master ]
+
+permissions:
+  contents: read
+
+jobs:
+  headers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SCAN_COMMIT: c6d218310d81d617f3e616c755b0a88b9f1c603a
+      SCAN_SHA256: 96cacbafb64c367a0d89a293ec152ed85dffdd513994b0540f772593c59ff7a2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the scanner
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/scan.py" \
+            "https://raw.githubusercontent.com/rmansoor/pentaho-platform/$SCAN_COMMIT/.github/provenance/scan.py"
+          echo "$SCAN_SHA256  $RUNNER_TEMP/scan.py" | sha256sum -c -
+      - name: Check the headers
+        run: >
+          python3 "$RUNNER_TEMP/scan.py" --added-headers --branch HEAD --no-upstream --header-id Apache-2.0
+          --header-exceptions .github/source-headers-exceptions.txt

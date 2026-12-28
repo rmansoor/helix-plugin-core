@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: Apache-2.0
+# Files that keep the header they have: generated files, test data the tests read as it is, and files that hold
+# upstream content under its own licence. The source-headers check exempts them from "every file carries the
+# CrossWalk Data header" only. One path per line, then "#" and the reason.

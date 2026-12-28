@@ -1,4 +1,6 @@
 @echo off
+REM SPDX-FileCopyrightText: 2026 CrossWalk Data
+REM SPDX-License-Identifier: Apache-2.0
 rem pdi-plugins: the Plugin Manager command line for a PDI installation (CWDI-360); helix-plugins with --pdi.
 rem The plugins folder: --pdi <folder>, else %PDI_HOME%\plugins, else .\plugins when run from data-integration.
 setlocal
