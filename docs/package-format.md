@@ -52,7 +52,7 @@ for each kind are in [examples/](../examples).
 | `requires.libraries` | Server libraries it needs, checked against the server's `provides.json` (CWBA-554): `name`, a `version` range and optionally the `sha256` of accepted builds (the patched libraries keep one SNAPSHOT version, so the version alone can't tell a patched jar from a stock one). |
 | `requires.plugins` | Other plugins that must be installed: `id`, a `version` range, and `permissions`: permissions that plugin declares and this one's guards use (see [Permissions of a required plugin](#permissions-of-a-required-plugin)). |
 | `provides` | `contentTypes`, `menus`, `adminTabs`, `newItems`, `scheduleTypes`, `restPaths`, `steps`, `jobEntries`, `connectors`: what it adds, so the manager can refuse two plugins that claim the same thing. An entry of the first six may be an object naming the permissions that guard it (see [Permissions and guards](#permissions-and-guards)). `connectors` names the connectors in `server/connectors/<id>/` ([connector-format.md](connector-format.md)). `designerOverlays` lists the Pipeline Designer overlays it ships for its own `steps` and `jobEntries`, as `{"kind": "step" or "entry", "id": ...}`; each must be in a jar of `pdi/` ([designer-overlays.md](designer-overlays.md)). `bundles`: libraries it carries its own copy of (`studio-common`), so the manager can warn when installed plugins carry different versions. |
-| `permissions` | Permissions it offers: `id`, `name` and `description` (English), `labels` and `descriptions` (de, es, fr, zh-CN), `defaultRoles` (given the permission when the server first sees it), `keepAccess` (see below). See [Permissions and guards](#permissions-and-guards). |
+| `permissions` | Permissions it offers: `id`, `name` and `description` (English), `labels` and `descriptions` (de, es, fr, zh-CN), `defaultRoles` (given the permission when the server first sees it; empty: administrators only, also on upgrade), `keepAccess` (see below). See [Permissions and guards](#permissions-and-guards). |
 | `settings` | Files in its own folder that hold an administrator's settings. They are carried over on upgrade and roll back. |
 | `data` | Folders that hold user data or secrets (`root`: `system`, `plugin`, `kettle-home` or `repository`; `path`; `secret`). `repository` is the server's repository, with `path` below `etc/` (`etc/datasets/secure/vfs-connections.json`); the apply step can't reach it, so it writes the path to `.plugin-manager/repository-cleanup.json` and the server deletes it once its repository is up (CWBA-573). An install of the same plugin before that cancels it. Removing the plugin never deletes them unless "Remove data too" is chosen. |
 | `pdi.folder` | Folder name under the Kettle plugins folder, when it isn't the id. |
@@ -76,7 +76,8 @@ Shared ids are left out, or every such plugin would clash with the others.
 
 A plugin offers permissions, and says which of its items each one guards (CWBA-1112). The server lists the permissions
 on the Roles screen in the user's language, gives them to `defaultRoles` the first time the plugin is installed (never
-again: an administrator who takes one away keeps it away), and enforces the guards itself: an item the user may not
+again: an administrator who takes one away keeps it away; with `defaultRoles` empty no role gets it, on install or
+upgrade, and only administrators hold it), and enforces the guards itself: an item the user may not
 see is hidden, and a REST call they may not make is refused with 403. No plugin code is needed for that.
 
 An entry of `contentTypes`, `menus`, `adminTabs`, `newItems`, `scheduleTypes` or `restPaths` is either a string (open
