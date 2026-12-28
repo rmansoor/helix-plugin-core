@@ -125,8 +125,9 @@ administrators. A `null` service is an older server: treat every permission as n
 **Who gets a new permission.** When the server first sees a permission, it gives it to the permission's
 `defaultRoles` (none: administrators only). Set `keepAccess: true` on a permission that guards content people could
 already use: then, where the plugin was on the server before the permission existed (an upgrade, or a plugin that
-ships with the server), every role that holds Read Content or Execute Schedules gets it instead, so nobody loses
-access. Leave it out for anything an administrator should hand out, such as an administration or code permission. A
+ships with the server), every role that holds Read Content or Execute Schedules gets it as well as `defaultRoles`,
+so nobody loses access. Leave it out for anything an administrator should hand out, such as an administration or code permission: then
+only `defaultRoles` get it, also on an upgrade. A
 fresh install through the Plugin Manager always gives `defaultRoles`.
 
 Older Plugin Managers refuse a manifest that uses guards, `newItems`, `scheduleTypes` or permission labels (unknown
