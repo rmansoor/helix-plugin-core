@@ -51,7 +51,8 @@ public interface ServerRunScans {
    * @param step         the step whose rows are the service's
    * @param parameters   pipeline parameters (from column filters the service maps to parameters); may be empty
    * @param scanJson     the scan as the workers' coordinator takes it, as JSON: {@code service}, {@code version},
-   *                     {@code columns}, {@code pushDown} and {@code limit}. The provider adds who it is for
+   *                     {@code columns}, {@code pushDown}, {@code limit} and, for a cut result at the row limit,
+   *                     {@code cutAtRowLimit}. The provider adds who it is for
    * @param maxRows      the most rows; reaching it fails the scan
    * @param maxBytes     the most bytes of record batches; reaching it fails the scan
    * @param maxSeconds   the most time; reaching it fails the scan
@@ -111,7 +112,9 @@ public interface ServerRunScans {
      *
      * @throws ScanException {@link ScanException.Reason#FAILED} when the scan failed after it started (the pipeline
      *                       failed, the worker was lost), {@link ScanException.Reason#LIMIT} when it reached a limit:
-     *                       either way its rows must not be used as all of them
+     *                       either way its rows must not be used as all of them. The one exception: a scan whose
+     *                       {@code scanJson} asked for {@code "cutAtRowLimit": true} and stopped at its row limit
+     *                       ends with an {@link Outcome#cut() Outcome that says it was cut} (CWDI-517)
      */
     Outcome finish() throws ScanException;
 
@@ -130,8 +133,16 @@ public interface ServerRunScans {
    * @param bytes    the bytes of record batches sent
    * @param pushDown what the worker did with the push-down: {@code applied}, {@code none}, {@code version_mismatch},
    *                 {@code not_pushable} or {@code failed}; null when the worker didn't say
+   * @param cut      the scan stopped at its row limit and its rows are the first ones only: set only when the scan
+   *                 asked for a cut result ({@code "cutAtRowLimit": true} in its {@code scanJson}, CWDI-517). A caller
+   *                 must then tell its user that the result is cut
    */
-  record Outcome( long rows, long bytes, String pushDown ) {
+  record Outcome( long rows, long bytes, String pushDown, boolean cut ) {
+
+    /** A whole scan. */
+    public Outcome( long rows, long bytes, String pushDown ) {
+      this( rows, bytes, pushDown, false );
+    }
 
     /** Whether the worker read the source with the push-down. */
     public boolean pushedDown() {
