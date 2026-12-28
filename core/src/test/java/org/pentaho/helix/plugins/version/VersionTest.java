@@ -62,6 +62,28 @@ class VersionTest {
     assertEquals( expected, VersionRange.parse( range ).contains( version ), range + " contains " + version );
   }
 
+  // CWBA-1224: every connector needs Helix ">=1.0.0-0 <2.0.0"; a server on 1.1.0-SNAPSHOT is a build of 1.1.0
+  @ParameterizedTest
+  @CsvSource( {
+    "1.1.0-SNAPSHOT, true",
+    "1.0.0-SNAPSHOT, true",
+    "1.9.9-rc.1, true",
+    "1.1.0, true",
+    "2.0.0-SNAPSHOT, false",
+    "2.0.0, false",
+    "0.9.0-SNAPSHOT, false"
+  } )
+  void aDevelopmentBuildCountsAsItsRelease( String version, boolean expected ) {
+    assertEquals( expected, VersionRange.parse( ">=1.0.0-0 <2.0.0" ).acceptsBuild( Version.parse( version ) ), version );
+  }
+
+  @Test
+  void containsKeepsTheNpmRuleForPreReleases() {
+    assertFalse( VersionRange.parse( ">=1.0.0-0 <2.0.0" ).contains( "1.1.0-SNAPSHOT" ) );
+    assertTrue( VersionRange.parse( ">=1.0.0-0 <2.0.0" ).contains( "1.0.0-SNAPSHOT" ) );
+    assertFalse( VersionRange.parse( ">=1.0.0 <2.0.0" ).contains( "2.0.0-rc.1" ) );
+  }
+
   @Test
   void refusesWhatIsNotARange() {
     for ( String bad : List.of( "", "latest", ">=x", "1.0.0 || 2.0.0" ) ) {

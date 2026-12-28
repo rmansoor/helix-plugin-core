@@ -81,6 +81,29 @@ class ResolverTest {
     assertTrue( r.ok() );
   }
 
+  /** The test server's provides.json with another Helix version. */
+  static ServerFacts server( String helix ) throws Exception {
+    String json = PROVIDES.replace( "\"helix\": \"1.0.0-SNAPSHOT\"", "\"helix\": \"" + helix + "\"" );
+    assertTrue( json.contains( helix ) );
+    return ServerFacts.read( new ByteArrayInputStream( json.getBytes( StandardCharsets.UTF_8 ) ) );
+  }
+
+  // CWBA-1224: every connector needs Helix ">=1.0.0-0 <2.0.0"; development servers report X.Y.Z-SNAPSHOT
+  @Test
+  void aDevelopmentServerIsCheckedAsItsRelease() throws Exception {
+    Manifest m = example( "studio-reporting", x -> x.with( "requires" ).put( "helix", ">=1.0.0-0 <2.0.0" ) );
+    for ( String helix : List.of( "1.0.0-SNAPSHOT", "1.1.0-SNAPSHOT", "1.1.0" ) ) {
+      Resolver.Result r = Resolver.check( m, Resolver.Target.server( server( helix ), List.of( example( "studio-common" ) ) ) );
+      assertEquals( List.of(), r.refusals(), helix );
+    }
+    Resolver.Result two = Resolver.check( m, Resolver.Target.server( server( "2.0.0-SNAPSHOT" ), List.of( example( "studio-common" ) ) ) );
+    assertEquals( List.of( Reason.HELIX_VERSION ), reasons( two ) );
+    Manifest newer = example( "studio-reporting", x -> x.with( "requires" ).put( "helix", ">=1.2.0" ) );
+    Resolver.Result old = Resolver.check( newer, Resolver.Target.server( server( "1.1.0-SNAPSHOT" ), List.of( example( "studio-common" ) ) ) );
+    assertEquals( List.of( Reason.HELIX_VERSION ), reasons( old ) );
+    assertTrue( old.refusals().get( 0 ).message().contains( "this server is Helix 1.1.0-SNAPSHOT" ) );
+  }
+
   @Test
   void refusesWhenHelixIsTooOld() throws Exception {
     Manifest m = example( "studio-reporting", x -> x.with( "requires" ).put( "helix", ">=1.1.0" ) );
