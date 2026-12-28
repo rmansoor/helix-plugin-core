@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: Apache-2.0
 name: release
 
 # Cuts a release of helix-plugin-core (see RELEASING.md). Run it from main (Actions > release > Run workflow).

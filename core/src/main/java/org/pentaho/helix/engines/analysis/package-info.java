@@ -1,3 +1,6 @@
+/* SPDX-FileCopyrightText: 2026 CrossWalk Data
+ * SPDX-License-Identifier: Apache-2.0 */
+
 /**
  * The Analysis engine's service interface (CWBA-891). Data-access, the importer and exporter, the analysis web-service
  * servlet in the server, and the Studio plugins call the Analysis engine (Mondrian) only through

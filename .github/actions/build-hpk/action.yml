@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: Apache-2.0
 name: build-hpk
 description: >-
   Builds a Helix plugin package (.hpk) as docs/package-format.md describes: the manifest (with the version replaced

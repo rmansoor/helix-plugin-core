@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: Apache-2.0
 # The connector conformance kit as a reusable workflow (CWBA-629). A connector repository adopts it with one file:
 #
 #   # .github/workflows/conformance.yml

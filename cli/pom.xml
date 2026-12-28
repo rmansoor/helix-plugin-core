@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 CrossWalk Data
+     SPDX-License-Identifier: Apache-2.0 -->
 <!--
   helix-plugins / pdi-plugins command line (CWBA-564, CWDI-360), offline mode: works on the folders of a stopped Helix
   server or PDI installation. Builds target/helix-plugins.jar (one jar with its dependencies) and

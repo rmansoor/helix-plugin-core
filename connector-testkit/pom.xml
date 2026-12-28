@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 CrossWalk Data
+     SPDX-License-Identifier: Apache-2.0 -->
 <!--
   The connector conformance kit (CWBA-629): a JUnit 5 library every connector runs in its own repository's CI. A
   connector's test extends ConnectorConformance, names its package, its connector and a fixture table, and gets the

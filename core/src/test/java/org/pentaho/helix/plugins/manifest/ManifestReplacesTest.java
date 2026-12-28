@@ -1,4 +1,6 @@
-/* Copyright (c) 2026 CrossWalk Data. All rights reserved. */
+/* SPDX-FileCopyrightText: 2026 CrossWalk Data
+ * SPDX-License-Identifier: Apache-2.0 */
+
 package org.pentaho.helix.plugins.manifest;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;

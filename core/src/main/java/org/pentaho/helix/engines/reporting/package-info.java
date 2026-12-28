@@ -1,3 +1,6 @@
+/* SPDX-FileCopyrightText: 2026 CrossWalk Data
+ * SPDX-License-Identifier: Apache-2.0 */
+
 /**
  * The Reporting engine's service interface (CWBA-875). Core, the scheduler, data-access and the Studio plugins call the
  * Reporting engine only through {@link org.pentaho.helix.engines.reporting.ReportingService}; the Reporting runtime

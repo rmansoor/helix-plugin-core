@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 CrossWalk Data
+     SPDX-License-Identifier: Apache-2.0 -->
 <!--
   A sample native connector (CWBA-626): CSV files over HTTP(S) as tables. It shows the connector SPI end to end and is
   what the SPI's tests load in an isolated class loader. Not published.

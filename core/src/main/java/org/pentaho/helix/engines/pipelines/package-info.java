@@ -1,3 +1,6 @@
+/* SPDX-FileCopyrightText: 2026 CrossWalk Data
+ * SPDX-License-Identifier: Apache-2.0 */
+
 /**
  * The Pipelines engine's service interface (CWBA-883). The scheduler, data-access, the REST resources and the Studio
  * plugins call the Pipelines engine only through {@link org.pentaho.helix.engines.pipelines.PipelineService}; the

@@ -1,3 +1,6 @@
+/* SPDX-FileCopyrightText: 2026 CrossWalk Data
+ * SPDX-License-Identifier: Apache-2.0 */
+
 package org.pentaho.helix.connector.spi;
 
 /** How rows are written to a table (CWBA-626); a connector lists the ones it can do in its descriptor. */

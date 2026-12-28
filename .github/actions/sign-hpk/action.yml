@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: Apache-2.0
 name: sign-hpk
 description: >-
   Signs a Helix plugin package (.hpk) with cosign (decision A5, CWBA-553): signs its SHA256SUMS with a key held in a

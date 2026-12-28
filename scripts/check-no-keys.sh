@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: Apache-2.0
 # Fails when a file in the repository (or, with --staged, in the staged changes) holds key material or the name of a
 # key service. This repository is public: real keys, key ids, KMS names and tokens are never committed, and tests make
 # their keys at run time. CI runs it on every build; run it before every push:
