@@ -106,6 +106,21 @@ licensing owner.
 `"safety": "sign-in"` marks a plugin that takes part in signing in, such as SSO. The manager then changes it only after
 a local administrator shows they can sign in without it. Use it for anything that can lock users out.
 
+## Permissions
+
+Give the plugin's items permissions in `helix-plugin.json`: declare them in `permissions`, and name them in the
+`guards` of the items they protect (file types, menus, New items, admin tabs, schedule types, REST paths). The server
+hides what a user may not use and refuses their REST calls with 403; no plugin code is needed for that. The format and
+the rules are in [package-format.md, Permissions and guards](package-format.md#permissions-and-guards).
+
+- **Default roles** get a permission when the plugin is first installed. A plugin that ships inside the server instead
+  gives each new permission to the roles that could already use content, so nobody loses access on upgrade.
+- **Use a permission of a plugin you require** (a designer following its runtime's permissions): list it under that
+  plugin's `requires.plugins` entry, in `permissions`, and name it in your guards. Don't declare it yourself. It stays
+  the other plugin's, and your guarded items stay closed while that plugin is missing or off. See
+  [Permissions of a required plugin](package-format.md#permissions-of-a-required-plugin).
+- **Check in code** what a path can't express with `PermissionService`.
+
 ## Platform hooks a plugin can use
 
 - **Account changes:** to hear when a user's password, roles or single sign-on account change, or a user is removed

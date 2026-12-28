@@ -137,9 +137,10 @@ public final class ManifestReader {
         return new Manifest.LibraryRequirement( lib, v, sha );
       } );
       List<Manifest.PluginRequirement> plugins = c.objects( r, "plugins", "requires.plugins", ( n ) -> {
-        c.only( n, "requires.plugins[].", "id", "version" );
+        c.only( n, "requires.plugins[].", "id", "version", "permissions" );
         String pid = c.text( n, "id", PLUGIN_ID, true );
-        return new Manifest.PluginRequirement( pid, c.range( n, "version", "requires.plugins[" + pid + "].version" ) );
+        return new Manifest.PluginRequirement( pid, c.range( n, "version", "requires.plugins[" + pid + "].version" ),
+          c.strings( n, "permissions", "requires.plugins[" + pid + "].permissions", PERMISSION, true ) );
       } );
       requires = new Manifest.Requires( helix, kettle, java, libraries, plugins );
     }
@@ -167,6 +168,19 @@ public final class ManifestReader {
         c.fail( "permissions names " + permission.id() + " twice" );
       }
     }
+    // permissions another plugin declares, which this one's guards may use (CWBA-1116): only from a plugin it requires,
+    // and never declared here as well, so the declaring plugin alone seeds them
+    Set<String> guardable = new HashSet<>( declared );
+    for ( Manifest.PluginRequirement need : requires.plugins() ) {
+      for ( String taken : need.permissions() ) {
+        if ( declared.contains( taken ) ) {
+          c.fail( "permissions declares " + taken + ", which requires.plugins[" + need.id() + "] takes from "
+            + need.id() + ": a permission belongs to the plugin that declares it" );
+        } else {
+          guardable.add( taken );
+        }
+      }
+    }
 
     Manifest.Provides provides = Manifest.Provides.NOTHING;
     JsonNode p = c.object( root, "provides" );
@@ -182,16 +196,16 @@ public final class ManifestReader {
       List<String> jobEntries = c.strings( p, "jobEntries", "provides.jobEntries", NAME, true );
       List<Manifest.DesignerOverlay> overlays = designerOverlays( c, p, steps, jobEntries );
       provides = new Manifest.Provides(
-        items( c, p, Manifest.ItemKind.CONTENT_TYPE, NAME, declared, guarded ),
-        items( c, p, Manifest.ItemKind.MENU, NAME, declared, guarded ),
-        items( c, p, Manifest.ItemKind.ADMIN_TAB, NAME, declared, guarded ),
-        items( c, p, Manifest.ItemKind.REST_PATH, REST_PATH, declared, guarded ),
+        items( c, p, Manifest.ItemKind.CONTENT_TYPE, NAME, guardable, guarded ),
+        items( c, p, Manifest.ItemKind.MENU, NAME, guardable, guarded ),
+        items( c, p, Manifest.ItemKind.ADMIN_TAB, NAME, guardable, guarded ),
+        items( c, p, Manifest.ItemKind.REST_PATH, REST_PATH, guardable, guarded ),
         steps,
         jobEntries,
         bundles,
         c.strings( p, "connectors", "provides.connectors", PLUGIN_ID, true ),
-        items( c, p, Manifest.ItemKind.NEW_ITEM, NAME, declared, guarded ),
-        items( c, p, Manifest.ItemKind.SCHEDULE_TYPE, NAME, declared, guarded ),
+        items( c, p, Manifest.ItemKind.NEW_ITEM, NAME, guardable, guarded ),
+        items( c, p, Manifest.ItemKind.SCHEDULE_TYPE, NAME, guardable, guarded ),
         List.copyOf( guarded ),
         overlays );
     }
@@ -331,7 +345,8 @@ public final class ManifestReader {
         ok = false;
       } else if ( !declared.contains( value.textValue() ) ) {
         c.fail( where + ".guards." + e.getKey() + " names " + value.textValue()
-          + ", which this plugin's permissions don't declare" );
+          + ", which this plugin's permissions don't declare, and no entry of requires.plugins lists it in its "
+          + "permissions" );
         ok = false;
       } else {
         guards.put( action, value.textValue() );

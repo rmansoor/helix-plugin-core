@@ -94,6 +94,13 @@ public final class Resolver {
       } else if ( need.version() != null && !need.version().contains( have.get().version().release() ) ) {
         no.add( new Refusal( Reason.MISSING_PLUGIN, who + " needs " + need.id() + " " + need.version()
           + "; " + have.get().version() + " is installed" ) );
+      } else {
+        for ( String taken : need.permissions() ) {
+          if ( have.get().permission( taken ).isEmpty() ) {
+            no.add( new Refusal( Reason.MISSING_PLUGIN, who + " uses the permission " + taken + " of " + need.id()
+              + ", which " + need.id() + " " + have.get().version() + " doesn't declare" ) );
+          }
+        }
       }
     }
     // an upgrade must not break plugins that need this one
@@ -102,6 +109,14 @@ public final class Resolver {
         if ( need.id().equals( plugin.id() ) && need.version() != null && !need.version().contains( plugin.version().release() ) ) {
           no.add( new Refusal( Reason.MISSING_PLUGIN, other.name() + " " + other.version() + " needs " + plugin.id()
             + " " + need.version() + "; installing " + plugin.version() + " would break it" ) );
+        }
+        if ( need.id().equals( plugin.id() ) ) {
+          for ( String taken : need.permissions() ) {
+            if ( plugin.permission( taken ).isEmpty() ) {
+              no.add( new Refusal( Reason.MISSING_PLUGIN, other.name() + " " + other.version() + " uses the permission "
+                + taken + " of " + plugin.id() + ", which " + plugin.version() + " doesn't declare" ) );
+            }
+          }
         }
       }
     }

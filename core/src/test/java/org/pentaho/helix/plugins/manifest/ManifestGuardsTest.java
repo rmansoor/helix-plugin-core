@@ -181,6 +181,51 @@ class ManifestGuardsTest {
     assertTrue( message.contains( "don't declare" ), message );
   }
 
+  /** CWBA-1116: a guard may use a permission of a plugin this one requires, when requires.plugins lists it. */
+  static void takes( ObjectNode m, String plugin, String... permissions ) {
+    ObjectNode need = m.with( "requires" ).withArray( "plugins" ).addObject().put( "id", plugin );
+    ArrayNode list = need.putArray( "permissions" );
+    for ( String p : permissions ) {
+      list.add( p );
+    }
+  }
+
+  @Test
+  void aGuardMayUseAPermissionOfARequiredPluginThatItLists() throws Exception {
+    ObjectNode m = ManifestSchemaTest.example( EXAMPLE );
+    takes( m, "studio-reporting-runtime", "reporting.use" );
+    item( m, "menus", 0 ).with( "guards" ).put( "view", "reporting.use" );
+    assertEquals( Set.of(), ManifestSchemaTest.errors( m ) );
+    Manifest read = ManifestReader.read( m );
+    assertEquals( List.of( "reporting.use" ), read.requires().plugins().get( 0 ).permissions() );
+    assertEquals( Set.of( "reporting.use" ),
+      read.provides().guard( ItemKind.MENU, "ptest.perspective" ).orElseThrow().required( Action.VIEW ) );
+    // it stays the other plugin's: this one doesn't declare it, so it never seeds it
+    assertTrue( read.permission( "reporting.use" ).isEmpty() );
+  }
+
+  @Test
+  void theReaderRefusesAPermissionOfAnotherPluginThatRequiresDoesntList() throws Exception {
+    String message = readerRefuses( m -> {
+      takes( m, "studio-reporting-runtime", "reporting.use" );
+      item( m, "menus", 0 ).with( "guards" ).put( "view", "reporting.design" );
+    } );
+    assertTrue( message.contains( "reporting.design" ), message );
+    assertTrue( message.contains( "requires.plugins" ), message );
+  }
+
+  @Test
+  void theReaderRefusesDeclaringAPermissionItTakesFromAnotherPlugin() throws Exception {
+    String message = readerRefuses( m -> takes( m, "studio-reporting-runtime", "ptest.use" ) );
+    assertTrue( message.contains( "ptest.use" ), message );
+    assertTrue( message.contains( "belongs to the plugin that declares it" ), message );
+  }
+
+  @Test
+  void bothRefuseABadPermissionIdInRequires() throws Exception {
+    refused( m -> takes( m, "studio-reporting-runtime", "Not A Permission" ) );
+  }
+
   @Test
   void theReaderRefusesAMethodWhoseActionNothingGuards() throws Exception {
     String message = readerRefuses( m -> {
