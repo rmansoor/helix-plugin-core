@@ -115,6 +115,11 @@ the rules are in [package-format.md, Permissions and guards](package-format.md#p
 
 - **Default roles** get a permission when the plugin is first installed. A plugin that ships inside the server instead
   gives each new permission to the roles that could already use content, so nobody loses access on upgrade.
+- **Administrators only**: leave `defaultRoles` empty (`[]`). The permission then goes to no role, on first install
+  and on every upgrade, also for a plugin that ships inside the server; administrators hold every permission anyway.
+  Use it for actions that need an administrator's choice of who may do them, such as Studio Pipelines' "Run code steps
+  on workers" (`pipelines.code`). The server records the decision as `admins-only`. An administrator gives it to roles
+  on the Roles screen.
 - **Use a permission of a plugin you require** (a designer following its runtime's permissions): list it under that
   plugin's `requires.plugins` entry, in `permissions`, and name it in your guards. Don't declare it yourself. It stays
   the other plugin's, and your guarded items stay closed while that plugin is missing or off. See
