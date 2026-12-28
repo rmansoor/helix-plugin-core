@@ -1,13 +1,19 @@
 package org.pentaho.helix.plugins.cli;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Stream;
 import org.pentaho.helix.plugins.PackageRefusedException;
 import org.pentaho.helix.plugins.Refusal;
 import org.pentaho.helix.plugins.manifest.Manifest;
+import org.pentaho.helix.plugins.manifest.ManifestReader;
 import org.pentaho.helix.plugins.resolve.Resolver;
 import org.pentaho.helix.plugins.resolve.ServerFacts;
 import org.pentaho.helix.plugins.sign.TrustedKeys;
@@ -110,7 +116,47 @@ final class Installation {
       throw new PackageRefusedException( Refusal.Reason.HELIX_VERSION, "This server has no " + ServerFacts.PATH
         + " (the server build writes it, CWBA-554), so its Helix version and libraries can't be checked" );
     }
-    return Resolver.Target.server( ServerFacts.read( layout.base() ), installed );
+    return Resolver.Target.server( ServerFacts.read( layout.base() ), withBuiltIn( installed ) );
+  }
+
+  /** Markers that keep a plugin folder from loading, as the server reads them (PluginInventory.SKIP_MARKERS). */
+  static final List<String> SKIP_MARKERS = List.of( ".kettle-ignore", ".plugin-manager-delete", ".helix-disabled" );
+
+  /**
+   * The installed plugins plus those that ship with the server and carry their manifest in their own folder, as the
+   * server counts them (CWBA-1116): a package may require one (studio-reporting requires the reporting runtime). A
+   * built-in plugin counts when its folder holds a helix-plugin.json of its own id and a plugin.xml, the manager didn't
+   * install it, and no marker turns it off.
+   */
+  List<Manifest> withBuiltIn( List<Manifest> installed ) throws IOException {
+    List<Manifest> out = new ArrayList<>( installed );
+    Set<String> have = new HashSet<>();
+    installed.forEach( m -> have.add( m.id() ) );
+    Path base = layout.base();
+    Path managed = base.resolve( Layout.ROOT ).resolve( "installed" );
+    try ( Stream<Path> dirs = Files.list( base ) ) {
+      for ( Path d : (Iterable<Path>) dirs.sorted()::iterator ) {
+        String folder = d.getFileName().toString();
+        if ( folder.startsWith( "." ) || have.contains( folder ) || Files.isDirectory( managed.resolve( folder ) )
+          || !Files.isRegularFile( d.resolve( "plugin.xml" ) )
+          || SKIP_MARKERS.stream().anyMatch( m -> Files.exists( d.resolve( m ) ) ) ) {
+          continue;
+        }
+        Path file = d.resolve( "helix-plugin.json" );
+        if ( !Files.isRegularFile( file ) ) {
+          continue;
+        }
+        try ( InputStream in = Files.newInputStream( file ) ) {
+          Manifest m = ManifestReader.read( in );
+          if ( m.id().equals( folder ) ) {
+            out.add( m );
+          }
+        } catch ( IOException | PackageRefusedException e ) {
+          // an unreadable manifest doesn't make the plugin count; the server's own check says the same
+        }
+      }
+    }
+    return out;
   }
 
   /**

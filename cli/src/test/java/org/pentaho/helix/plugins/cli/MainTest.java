@@ -490,6 +490,72 @@ class MainTest {
     assertEquals( Optional.of( "9.4" ), Installation.pdi( plugins, null ).kettleLine() );
   }
 
+  /** A plugin that ships with the server: its folder in system/ with its own manifest (the reporting runtime). */
+  void builtIn( String id, String version ) throws Exception {
+    Path d = system.resolve( id );
+    Files.createDirectories( d );
+    Files.writeString( d.resolve( "plugin.xml" ), "<plugin/>" );
+    Files.writeString( d.resolve( "helix-plugin.json" ), "{\"manifestVersion\":1,\"id\":\"" + id + "\",\"name\":\""
+      + id + "\",\"version\":\"" + version + "\",\"vendor\":\"Test\",\"kind\":\"server\",\"license\":\"none\","
+      + "\"requires\":{\"helix\":\">=1.0.0 <2.0.0\"}}" );
+  }
+
+  @Test
+  void aPluginThatShipsWithTheServerSatisfiesARequirement() throws Exception {
+    allowUnsigned( system );
+    builtIn( "reporting", "11.1.0" );
+    Path pkg = serverPkgRequiring( "studio-reporting", "0.3.0", "reporting", ">=11.1.0" );
+    JsonNode j = json( "--server", system.toString(), "install", pkg.toString(), "--yes" );
+    assertEquals( Main.RESTART_NEEDED, j.path( "exitCode" ).asInt(), j.toString() );
+  }
+
+  @Test
+  void withoutTheBuiltInPluginTheRequirementIsRefused() throws Exception {
+    allowUnsigned( system );
+    Path pkg = serverPkgRequiring( "studio-reporting", "0.3.0", "reporting", ">=11.1.0" );
+    JsonNode j = json( "--server", system.toString(), "install", pkg.toString(), "--yes" );
+    assertEquals( Main.REQUIREMENT, j.path( "exitCode" ).asInt() );
+    assertTrue( j.path( "refusals" ).toString().contains( "needs the plugin reporting" ), j.toString() );
+  }
+
+  @Test
+  void aBuiltInPluginTurnedOffOrTooOldDoesNotCount() throws Exception {
+    allowUnsigned( system );
+    builtIn( "reporting", "11.0.0" );
+    Path pkg = serverPkgRequiring( "studio-reporting", "0.3.0", "reporting", ">=11.1.0" );
+    JsonNode old = json( "--server", system.toString(), "install", pkg.toString(), "--yes" );
+    assertEquals( Main.REQUIREMENT, old.path( "exitCode" ).asInt() );
+    assertTrue( old.path( "refusals" ).toString().contains( "11.0.0 is installed" ), old.toString() );
+
+    builtIn( "reporting", "11.1.0" );
+    Files.writeString( system.resolve( "reporting" ).resolve( ".helix-disabled" ), "" );
+    JsonNode off = json( "--server", system.toString(), "install", pkg.toString(), "--yes" );
+    assertEquals( Main.REQUIREMENT, off.path( "exitCode" ).asInt() );
+    assertTrue( off.path( "refusals" ).toString().contains( "which is not installed" ), off.toString() );
+  }
+
+  @Test
+  void aManifestInAnotherPluginsFolderDoesNotCount() throws Exception {
+    allowUnsigned( system );
+    builtIn( "reporting", "11.1.0" );
+    Files.move( system.resolve( "reporting" ), system.resolve( "other-folder" ) );
+    Path pkg = serverPkgRequiring( "studio-reporting", "0.3.0", "reporting", ">=11.1.0" );
+    JsonNode j = json( "--server", system.toString(), "install", pkg.toString(), "--yes" );
+    assertEquals( Main.REQUIREMENT, j.path( "exitCode" ).asInt() );
+  }
+
+  Path serverPkgRequiring( String id, String version, String needId, String needVersion ) throws Exception {
+    TestPackages p = new TestPackages();
+    p.text( "helix-plugin.json", "{\"manifestVersion\":1,\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"version\":\""
+      + version + "\",\"vendor\":\"Test\",\"kind\":\"server\",\"license\":\"none\","
+      + "\"requires\":{\"helix\":\">=1.0.0 <2.0.0\",\"plugins\":[{\"id\":\"" + needId + "\",\"version\":\""
+      + needVersion + "\"}]}}" );
+    p.text( "server/plugin.xml", "<plugin/>" );
+    p.text( "server/version.txt", version );
+    p.text( "sbom.json", "{}" );
+    return write( p, id, version );
+  }
+
   @Test
   void aServerWithoutProvidesJsonRefusesInstalls() throws Exception {
     allowUnsigned( system );
