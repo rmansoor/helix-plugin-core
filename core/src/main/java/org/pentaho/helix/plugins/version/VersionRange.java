@@ -89,6 +89,16 @@ public final class VersionRange {
     return comparators.stream().allMatch( c -> c.test( v ) );
   }
 
+  /**
+   * Whether this range accepts a build of {@code v}: a development build (1.1.0-SNAPSHOT, 1.2.0-rc.1) counts as its
+   * release (1.1.0). This is how a server checks its own Helix version and the plugins and libraries it has against
+   * what a package requires; {@link #contains(Version)} alone would refuse 1.1.0-SNAPSHOT for {@code >=1.0.0-0 <2.0.0}
+   * (CWBA-1224).
+   */
+  public boolean acceptsBuild( Version v ) {
+    return contains( v.release() );
+  }
+
   public boolean contains( String version ) {
     return contains( Version.parse( version ) );
   }

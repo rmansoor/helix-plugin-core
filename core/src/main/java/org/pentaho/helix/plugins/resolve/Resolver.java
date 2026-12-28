@@ -63,7 +63,7 @@ public final class Resolver {
     if ( plugin.kind().hasServerPart() || ( plugin.kind() == Manifest.Kind.LIBRARY && target.helix() != null ) ) {
       if ( target.helix() == null ) {
         no.add( new Refusal( Reason.HELIX_VERSION, who + " is a Helix server plugin; it can't be installed here" ) );
-      } else if ( req.helix() != null && !req.helix().contains( target.helix().release() ) ) {
+      } else if ( req.helix() != null && !req.helix().acceptsBuild( target.helix() ) ) {
         no.add( new Refusal( Reason.HELIX_VERSION, who + " needs Helix " + req.helix() + "; this server is Helix "
           + target.helix() ) );
       }
@@ -91,7 +91,7 @@ public final class Resolver {
       if ( have.isEmpty() ) {
         no.add( new Refusal( Reason.MISSING_PLUGIN, who + " needs the plugin " + need.id()
           + ( need.version() == null ? "" : " " + need.version() ) + ", which is not installed" ) );
-      } else if ( need.version() != null && !need.version().contains( have.get().version().release() ) ) {
+      } else if ( need.version() != null && !need.version().acceptsBuild( have.get().version() ) ) {
         no.add( new Refusal( Reason.MISSING_PLUGIN, who + " needs " + need.id() + " " + need.version()
           + "; " + have.get().version() + " is installed" ) );
       } else {
@@ -106,7 +106,7 @@ public final class Resolver {
     // an upgrade must not break plugins that need this one
     for ( Manifest other : others ) {
       for ( Manifest.PluginRequirement need : other.requires().plugins() ) {
-        if ( need.id().equals( plugin.id() ) && need.version() != null && !need.version().contains( plugin.version().release() ) ) {
+        if ( need.id().equals( plugin.id() ) && need.version() != null && !need.version().acceptsBuild( plugin.version() ) ) {
           no.add( new Refusal( Reason.MISSING_PLUGIN, other.name() + " " + other.version() + " needs " + plugin.id()
             + " " + need.version() + "; installing " + plugin.version() + " would break it" ) );
         }
@@ -166,7 +166,7 @@ public final class Resolver {
     // the server's own copy (WEB-INF/lib) decides; copies inside Kettle plugin folders serve those plugins
     ServerFacts.Library main = copies.stream().filter( l -> l.path().contains( "/WEB-INF/lib/" ) ).findFirst()
       .orElse( copies.get( 0 ) );
-    if ( lib.version() != null && !lib.version().contains( main.version().release() ) ) {
+    if ( lib.version() != null && !lib.version().acceptsBuild( main.version() ) ) {
       return Optional.of( who + " needs " + lib.name() + " " + lib.version() + "; this server has "
         + main.version() );
     }
