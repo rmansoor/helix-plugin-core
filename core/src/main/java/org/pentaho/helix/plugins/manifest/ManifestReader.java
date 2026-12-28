@@ -153,14 +153,20 @@ public final class ManifestReader {
 
     // permissions first: the guards in provides name them (CWBA-1113)
     List<Manifest.Permission> permissions = c.objects( root, "permissions", "permissions", ( n ) -> {
-      c.only( n, "permissions[].", "id", "name", "defaultRoles", "description", "labels", "descriptions" );
+      c.only( n, "permissions[].", "id", "name", "defaultRoles", "description", "labels", "descriptions",
+        "keepAccess" );
       String pid = c.text( n, "id", PERMISSION, true );
       String where = "permissions[" + pid + "]";
+      JsonNode keep = n.get( "keepAccess" );
+      if ( keep != null && !keep.isBoolean() ) {
+        c.fail( where + ".keepAccess must be true or false" );
+      }
       return new Manifest.Permission( pid, c.text( n, "name", 1, 80, true ),
         c.strings( n, "defaultRoles", where + ".defaultRoles", Pattern.compile( "^.+$" ), false ),
         c.text( n, "description", 0, 1000, false ),
         translations( c, n, "labels", where + ".labels", 80 ),
-        translations( c, n, "descriptions", where + ".descriptions", 1000 ) );
+        translations( c, n, "descriptions", where + ".descriptions", 1000 ),
+        keep != null && keep.booleanValue() );
     } );
     Set<String> declared = new HashSet<>();
     for ( Manifest.Permission permission : permissions ) {

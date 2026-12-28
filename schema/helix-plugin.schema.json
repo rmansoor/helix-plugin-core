@@ -188,7 +188,8 @@
           "description": { "description": "The English description.", "type": "string", "maxLength": 1000 },
           "labels": { "description": "The label in Helix's other languages.", "$ref": "#/$defs/translations", "additionalProperties": { "maxLength": 80 } },
           "descriptions": { "description": "The description in Helix's other languages.", "$ref": "#/$defs/translations" },
-          "defaultRoles": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+          "defaultRoles": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "keepAccess": { "description": "Where the plugin's content was usable before this permission existed (an upgrade, or a plugin that ships with the server), the roles that could use content get it, so nobody loses access. Default false: only defaultRoles get it. Never for permissions an administrator should hand out.", "type": "boolean" }
         }
       }
     },
