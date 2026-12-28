@@ -41,6 +41,8 @@ class ServerRunScansTest {
     assertTrue( new ServerRunScans.Outcome( 3, 100, "applied" ).pushedDown() );
     assertFalse( new ServerRunScans.Outcome( 3, 100, "version_mismatch" ).pushedDown() );
     assertFalse( new ServerRunScans.Outcome( 3, 100, null ).pushedDown() );
+    assertFalse( new ServerRunScans.Outcome( 3, 100, null ).cut(), "a scan is whole unless it says otherwise" );
+    assertTrue( new ServerRunScans.Outcome( 3, 100, "applied", true ).cut() );
   }
 
   @Test
