@@ -154,19 +154,30 @@ public final class ManifestReader {
     // permissions first: the guards in provides name them (CWBA-1113)
     List<Manifest.Permission> permissions = c.objects( root, "permissions", "permissions", ( n ) -> {
       c.only( n, "permissions[].", "id", "name", "defaultRoles", "description", "labels", "descriptions",
-        "keepAccess" );
+        "keepAccess", "keepAccessFrom" );
       String pid = c.text( n, "id", PERMISSION, true );
       String where = "permissions[" + pid + "]";
       JsonNode keep = n.get( "keepAccess" );
       if ( keep != null && !keep.isBoolean() ) {
         c.fail( where + ".keepAccess must be true or false" );
       }
+      // CWBA-1191: whose holders keep access, from the server's own permissions only
+      List<String> from = c.strings( n, "keepAccessFrom", where + ".keepAccessFrom", Pattern.compile( "^.+$" ), true );
+      for ( String f : from ) {
+        if ( !Manifest.Permission.SYSTEM_PERMISSIONS.contains( f ) ) {
+          c.fail( where + ".keepAccessFrom names " + f + ", which is not one of the server's own permissions ("
+            + String.join( ", ", new java.util.TreeSet<>( Manifest.Permission.SYSTEM_PERMISSIONS ) ) + ")" );
+        }
+      }
+      if ( !from.isEmpty() && ( keep == null || !keep.booleanValue() ) ) {
+        c.fail( where + ".keepAccessFrom needs keepAccess: true" );
+      }
       return new Manifest.Permission( pid, c.text( n, "name", 1, 80, true ),
         c.strings( n, "defaultRoles", where + ".defaultRoles", Pattern.compile( "^.+$" ), false ),
         c.text( n, "description", 0, 1000, false ),
         translations( c, n, "labels", where + ".labels", 80 ),
         translations( c, n, "descriptions", where + ".descriptions", 1000 ),
-        keep != null && keep.booleanValue() );
+        keep != null && keep.booleanValue(), from );
     } );
     Set<String> declared = new HashSet<>();
     for ( Manifest.Permission permission : permissions ) {

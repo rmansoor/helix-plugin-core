@@ -141,17 +141,50 @@ public record Manifest(
    *                   a plugin that ships with the server), whether the roles that could use content get it, so nobody
    *                   loses what they could do. False (the default): only {@code defaultRoles} get it, also then; for
    *                   anything an administrator should hand out (CWBA-1116).
+   * @param keepAccessFrom with keepAccess: the server's own permissions whose holders keep access that way, as
+   *                   written in the manifest (empty: {@link #CONTENT_USE}). Only ids in {@link #SYSTEM_PERMISSIONS}
+   *                   (CWBA-1191).
    */
   public record Permission( String id, String name, List<String> defaultRoles, String description,
-                            Map<String, String> labels, Map<String, String> descriptions, boolean keepAccess ) {
+                            Map<String, String> labels, Map<String, String> descriptions, boolean keepAccess,
+                            List<String> keepAccessFrom ) {
+
+    /** Read Content and Schedule Content: whose holders keep access when a permission names no keepAccessFrom. */
+    public static final List<String> CONTENT_USE = List.of( "org.pentaho.repository.read",
+      "org.pentaho.scheduler.execute" );
+
+    /** The server's own permissions (not a plugin's), the only ones keepAccessFrom may name. */
+    public static final java.util.Set<String> SYSTEM_PERMISSIONS = java.util.Set.of(
+      "org.pentaho.repository.read", "org.pentaho.repository.create", "org.pentaho.repository.execute",
+      "org.pentaho.repository.use-shared-connections", "org.pentaho.scheduler.execute",
+      "org.pentaho.scheduler.manage", "org.pentaho.security.administerSecurity", "org.pentaho.security.publish",
+      "org.pentaho.helix.plugins.manage", "org.pentaho.platform.dataaccess.datasource.security.manage",
+      "org.pentaho.platform.dataaccess.dataset.security.certify" );
+
+    public Permission {
+      keepAccessFrom = keepAccessFrom == null ? List.of() : List.copyOf( keepAccessFrom );
+    }
 
     public Permission( String id, String name, List<String> defaultRoles ) {
-      this( id, name, defaultRoles, null, Map.of(), Map.of(), false );
+      this( id, name, defaultRoles, null, Map.of(), Map.of(), false, List.of() );
     }
 
     public Permission( String id, String name, List<String> defaultRoles, String description,
                        Map<String, String> labels, Map<String, String> descriptions ) {
-      this( id, name, defaultRoles, description, labels, descriptions, false );
+      this( id, name, defaultRoles, description, labels, descriptions, false, List.of() );
+    }
+
+    public Permission( String id, String name, List<String> defaultRoles, String description,
+                       Map<String, String> labels, Map<String, String> descriptions, boolean keepAccess ) {
+      this( id, name, defaultRoles, description, labels, descriptions, keepAccess, List.of() );
+    }
+
+    /**
+     * The server permissions whose holders keep access on an upgrade or for a built-in plugin: none without
+     * keepAccess, else keepAccessFrom, or Read Content and Schedule Content when it names none.
+     */
+    public List<String> keptFrom() {
+      return !keepAccess ? List.of() : keepAccessFrom.isEmpty() ? CONTENT_USE : keepAccessFrom;
     }
 
     /** The label in the locale's language, else English. */

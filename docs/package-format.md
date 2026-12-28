@@ -52,7 +52,7 @@ for each kind are in [examples/](../examples).
 | `requires.libraries` | Server libraries it needs, checked against the server's `provides.json` (CWBA-554): `name`, a `version` range and optionally the `sha256` of accepted builds (the patched libraries keep one SNAPSHOT version, so the version alone can't tell a patched jar from a stock one). |
 | `requires.plugins` | Other plugins that must be installed: `id`, a `version` range, and `permissions`: permissions that plugin declares and this one's guards use (see [Permissions of a required plugin](#permissions-of-a-required-plugin)). |
 | `provides` | `contentTypes`, `menus`, `adminTabs`, `newItems`, `scheduleTypes`, `restPaths`, `steps`, `jobEntries`, `connectors`: what it adds, so the manager can refuse two plugins that claim the same thing. An entry of the first six may be an object naming the permissions that guard it (see [Permissions and guards](#permissions-and-guards)). `connectors` names the connectors in `server/connectors/<id>/` ([connector-format.md](connector-format.md)). `designerOverlays` lists the Pipeline Designer overlays it ships for its own `steps` and `jobEntries`, as `{"kind": "step" or "entry", "id": ...}`; each must be in a jar of `pdi/` ([designer-overlays.md](designer-overlays.md)). `bundles`: libraries it carries its own copy of (`studio-common`), so the manager can warn when installed plugins carry different versions. |
-| `permissions` | Permissions it offers: `id`, `name` and `description` (English), `labels` and `descriptions` (de, es, fr, zh-CN), `defaultRoles` (given the permission when the server first sees it; empty: administrators only, also on upgrade), `keepAccess` (see below). See [Permissions and guards](#permissions-and-guards). |
+| `permissions` | Permissions it offers: `id`, `name` and `description` (English), `labels` and `descriptions` (de, es, fr, zh-CN), `defaultRoles` (given the permission when the server first sees it; empty: administrators only, also on upgrade), `keepAccess` and `keepAccessFrom` (see below). See [Permissions and guards](#permissions-and-guards). |
 | `settings` | Files in its own folder that hold an administrator's settings. They are carried over on upgrade and roll back. |
 | `data` | Folders that hold user data or secrets (`root`: `system`, `plugin`, `kettle-home` or `repository`; `path`; `secret`). `repository` is the server's repository, with `path` below `etc/` (`etc/datasets/secure/vfs-connections.json`); the apply step can't reach it, so it writes the path to `.plugin-manager/repository-cleanup.json` and the server deletes it once its repository is up (CWBA-573). An install of the same plugin before that cancels it. Removing the plugin never deletes them unless "Remove data too" is chosen. |
 | `pdi.folder` | Folder name under the Kettle plugins folder, when it isn't the id. |
@@ -125,9 +125,19 @@ administrators. A `null` service is an older server: treat every permission as n
 **Who gets a new permission.** When the server first sees a permission, it gives it to the permission's
 `defaultRoles` (none: administrators only). Set `keepAccess: true` on a permission that guards content people could
 already use: then, where the plugin was on the server before the permission existed (an upgrade, or a plugin that
-ships with the server), every role that holds Read Content or Execute Schedules gets it instead, so nobody loses
-access. Leave it out for anything an administrator should hand out, such as an administration or code permission. A
-fresh install through the Plugin Manager always gives `defaultRoles`.
+ships with the server), every role that holds Read Content or Execute Schedules gets it as well as `defaultRoles`,
+so nobody loses access. Leave it out for anything an administrator should hand out, such as an administration or code
+permission: then only `defaultRoles` get it, also on an upgrade. A fresh install through the Plugin Manager always
+gives `defaultRoles`.
+
+`keepAccessFrom` (with `keepAccess: true`) names other server permissions whose holders keep access, in place of Read
+Content and Execute Schedules. An administration page used today by everyone with Administer Security declares, for
+example, `"keepAccess": true, "keepAccessFrom": ["org.pentaho.security.administerSecurity"], "defaultRoles": []`: on
+an upgrade the roles with Administer Security get it, and nobody else. Only the server's own permissions may be named
+(`org.pentaho.repository.read`, `.create`, `.execute`, `.use-shared-connections`, `org.pentaho.scheduler.execute`,
+`.manage`, `org.pentaho.security.administerSecurity`, `.publish`, `org.pentaho.helix.plugins.manage`,
+`org.pentaho.platform.dataaccess.datasource.security.manage`, `org.pentaho.platform.dataaccess.dataset.security.certify`);
+another plugin's permission or an unknown name is refused.
 
 Older Plugin Managers refuse a manifest that uses guards, `newItems`, `scheduleTypes` or permission labels (unknown
 key), so such a plugin states the Helix version that reads them in `requires.helix`.

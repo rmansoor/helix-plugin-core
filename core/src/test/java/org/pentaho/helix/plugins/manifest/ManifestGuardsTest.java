@@ -196,6 +196,41 @@ class ManifestGuardsTest {
     refused( m -> ( (ObjectNode) m.withArray( "permissions" ).get( 0 ) ).put( "keepAccess", "yes" ) );
   }
 
+  // ---- CWBA-1191: keepAccessFrom, the server permissions whose holders keep access ----
+
+  static ObjectNode first( ObjectNode m ) {
+    return (ObjectNode) m.withArray( "permissions" ).get( 0 );
+  }
+
+  @Test
+  void keepAccessFromIsReadAndDefaultsToContentUse() throws Exception {
+    ObjectNode m = ManifestSchemaTest.example( EXAMPLE );
+    first( m ).put( "keepAccess", true ).putArray( "keepAccessFrom" ).add( "org.pentaho.security.administerSecurity" );
+    ( (ObjectNode) m.withArray( "permissions" ).get( 1 ) ).put( "keepAccess", true );
+    assertEquals( Set.of(), ManifestSchemaTest.errors( m ) );
+    Manifest read = ManifestReader.read( m );
+    assertEquals( List.of( "org.pentaho.security.administerSecurity" ), read.permissions().get( 0 ).keptFrom() );
+    assertEquals( Manifest.Permission.CONTENT_USE, read.permissions().get( 1 ).keptFrom(), "none named: content use" );
+    assertEquals( List.of(), new Manifest.Permission( "a.b", "A", List.of() ).keptFrom(), "no keepAccess: nobody" );
+  }
+
+  @Test
+  void bothRefuseAKeepAccessFromThatIsntAServerPermission() throws Exception {
+    // another plugin's permission, or a name the server doesn't know
+    refused( m -> first( m ).put( "keepAccess", true ).putArray( "keepAccessFrom" ).add( "reporting.use" ) );
+    refused( m -> first( m ).put( "keepAccess", true ).putArray( "keepAccessFrom" ).add( "org.pentaho.nothing" ) );
+    String message = readerRefuses( m -> first( m ).put( "keepAccess", true ).putArray( "keepAccessFrom" )
+      .add( "reporting.use" ) );
+    assertTrue( message.contains( "keepAccessFrom names reporting.use" ) && message.contains( "server's own" ), message );
+  }
+
+  @Test
+  void keepAccessFromWithoutKeepAccessIsRefused() throws Exception {
+    String message = readerRefuses( m -> first( m ).putArray( "keepAccessFrom" )
+      .add( "org.pentaho.security.administerSecurity" ) );
+    assertTrue( message.contains( "keepAccessFrom needs keepAccess: true" ), message );
+  }
+
   /** CWBA-1116: a guard may use a permission of a plugin this one requires, when requires.plugins lists it. */
   static void takes( ObjectNode m, String plugin, String... permissions ) {
     ObjectNode need = m.with( "requires" ).withArray( "plugins" ).addObject().put( "id", plugin );
