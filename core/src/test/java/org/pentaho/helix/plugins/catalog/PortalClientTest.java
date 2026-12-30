@@ -63,6 +63,7 @@ class PortalClientTest {
         body = status == 200 ? catalog : "{\"error\":\"from the portal\"}".getBytes( StandardCharsets.UTF_8 );
         if ( status == 200 ) x.getResponseHeaders().add( PortalClient.SIGNATURE_HEADER, new String( signature,
           StandardCharsets.US_ASCII ) );
+        if ( status == 429 ) x.getResponseHeaders().add( "Retry-After", "17" );
       } else if ( path.equals( "/api/v1/plugins/packages/71" ) ) {
         body = ( "{\"url\":\"" + base + "/signed/71\"}" ).getBytes( StandardCharsets.UTF_8 );
       } else if ( path.equals( "/signed/71" ) ) {
@@ -142,6 +143,11 @@ class PortalClientTest {
     catalogStatus = 401;
     IOException no = assertThrows( IOException.class, () -> new PortalClient( base, TOKEN ).catalog() );
     assertTrue( no.getMessage().contains( "link again" ), no.getMessage() );
+    // the portal's own 401 text is for API scripts (Authorization: Bearer ...), not for the Plugins page
+    assertFalse( no.getMessage().contains( "from the portal" ), no.getMessage() );
+    catalogStatus = 429;
+    no = assertThrows( IOException.class, () -> new PortalClient( base, TOKEN ).catalog() );
+    assertEquals( "the portal is limiting this server's calls: try again in 17 s", no.getMessage() );
     catalogStatus = 503;
     no = assertThrows( IOException.class, () -> new PortalClient( base, TOKEN ).catalog() );
     assertTrue( no.getMessage().contains( "from the portal" ), no.getMessage() );

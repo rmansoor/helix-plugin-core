@@ -112,9 +112,15 @@ public final class PortalClient implements CatalogSource {
         + " token";
       case 403 -> "the portal refused this token";
       case 404 -> "the portal has no such package now, or the license or trial that downloads it has ended";
+      case 429 -> "the portal is limiting this server's calls: try again "
+        + r.headers().firstValue( "Retry-After" ).filter( s -> s.matches( "\\d{1,6}" ) ).map( s -> "in " + s + " s" )
+        .orElse( "in a minute" );
       case 503 -> "the portal can't serve the catalog right now";
       default -> "the portal answered HTTP " + r.statusCode();
     };
-    return new IOException( message == null ? hint : hint + ": " + message );
+    // A 401's text from the portal is advice for API scripts (how to send a Bearer token), which means nothing on the
+    // Plugins page: the hint says all there is. A 429's hint already has the wait.
+    boolean own = r.statusCode() == 401 || r.statusCode() == 429;
+    return new IOException( message == null || own ? hint : hint + ": " + message );
   }
 }
