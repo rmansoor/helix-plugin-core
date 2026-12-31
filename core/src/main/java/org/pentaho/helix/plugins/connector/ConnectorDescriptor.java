@@ -25,8 +25,17 @@ public record ConnectorDescriptor(
   List<Property> properties,
   List<Auth> auth,
   List<Capability> capabilities,
-  Limits limits
+  Limits limits,
+  boolean workersDefault
 ) {
+
+  /** A descriptor without {@code workersDefault}: new connections start usable by workers (CWBA-1369). */
+  public ConnectorDescriptor( int descriptorVersion, String id, String name, String description, Category category,
+                              Kind kind, Jdbc jdbc, Native nativeImpl, Driver driver, List<Property> properties,
+                              List<Auth> auth, List<Capability> capabilities, Limits limits ) {
+    this( descriptorVersion, id, name, description, category, kind, jdbc, nativeImpl, driver, properties, auth,
+      capabilities, limits, true );
+  }
 
   /** Where a descriptor sits inside a package's server part, and inside an installed plugin's folder. */
   public static final String FOLDER = "connectors";

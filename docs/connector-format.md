@@ -58,6 +58,7 @@ doesn't name, and, on top:
 | `auth[]` | Sign-in methods: `id` (`none`, `password`, `key-pair`, `oauth-client-credentials`, `oauth-user`, `iam`, `cloud-identity`, `token`, `kerberos`), `label`, and the `properties` it uses. |
 | `capabilities` | Any of `read`, `write`, `replace`, `upsert`, `bulk-load`, `pushdown`, `browse`, `sql`, `test`, `transactions`; `read` or `write` is required. Helix offers only what is listed. |
 | `limits` | Defaults an administrator may lower: `connectTimeoutSeconds` (1–600), `queryTimeoutSeconds` (1–86400), `fetchSize`, `maxPoolSize` (1–1000). |
+| `workersDefault` | Optional, default `true`. `false` makes a new connection of this connector start as not usable by workers (Tray and Carte workers, the pipeline designer); the console says why. Set it when a connection names something only the server reaches, such as a database file in the server's folder (DuckDB, SQLite). An administrator can still turn it on per connection; existing connections keep their setting. Servers whose reader predates this field refuse a descriptor that has it. |
 
 ## Driver licences
 

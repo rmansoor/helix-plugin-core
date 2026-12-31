@@ -124,6 +124,18 @@ class ConnectorSchemaTest {
   }
 
   @Test
+  void workersDefaultIsTrueUnlessTheConnectorSaysFalse() throws Exception {
+    assertTrue( read( example( "postgresql" ) ).workersDefault() );
+    ObjectNode d = example( "postgresql" );
+    d.put( "workersDefault", false );
+    assertEquals( Set.of(), schema.validate( d ) );
+    assertFalse( read( d ).workersDefault() );
+    d.put( "workersDefault", true );
+    assertTrue( read( d ).workersDefault() );
+    refused( "postgresql", n -> n.put( "workersDefault", "no" ) );
+  }
+
+  @Test
   void refusesBadIdsCategoriesAndKinds() throws Exception {
     refused( "postgresql", d -> d.put( "id", "Postgres" ) );
     refused( "postgresql", d -> d.put( "id", "../pg" ) );
