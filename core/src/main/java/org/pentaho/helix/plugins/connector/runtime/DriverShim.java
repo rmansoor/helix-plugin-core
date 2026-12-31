@@ -3,12 +3,15 @@
 
 package org.pentaho.helix.plugins.connector.runtime;
 
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Driver;
 import java.sql.DriverPropertyInfo;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
@@ -119,6 +122,19 @@ public final class DriverShim implements Driver {
     driver = null;
     load = null;
     loader = null;
+  }
+
+  /**
+   * CWBA-1370: the files folder of a connection with these settings, from a driver that is a
+   * {@link org.pentaho.helix.connector.spi.FilesFolder}; empty when the driver isn't one or the settings name none.
+   */
+  public Optional<Path> filesFolder( Map<String, String> settings ) throws SQLException {
+    Driver d = real();
+    if ( !( d instanceof org.pentaho.helix.connector.spi.FilesFolder f ) ) {
+      return Optional.empty();
+    }
+    Optional<Path> folder = withLoader( () -> f.filesFolder( Map.copyOf( settings ) ) );
+    return folder == null ? Optional.empty() : folder;
   }
 
   @Override

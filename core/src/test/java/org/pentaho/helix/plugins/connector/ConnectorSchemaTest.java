@@ -124,6 +124,15 @@ class ConnectorSchemaTest {
   }
 
   @Test
+  void aJdbcConnectorMayListFiles() throws Exception {
+    ObjectNode d = example( "postgresql" );
+    d.withArray( "capabilities" ).add( "files" );
+    assertEquals( Set.of(), schema.validate( d ) );
+    assertTrue( read( d ).can( Capability.FILES ) );
+    assertFalse( read( example( "postgresql" ) ).can( Capability.FILES ) );
+  }
+
+  @Test
   void workersDefaultIsTrueUnlessTheConnectorSaysFalse() throws Exception {
     assertTrue( read( example( "postgresql" ) ).workersDefault() );
     ObjectNode d = example( "postgresql" );
@@ -150,6 +159,8 @@ class ConnectorSchemaTest {
     refused( "postgresql", d -> d.putObject( "native" ).put( "factoryClass", "a.B" ) );
     refused( "mongodb", d -> d.remove( "native" ) );
     refused( "mongodb", d -> d.put( "kind", "jdbc" ) );
+    // CWBA-1370: files is for a JDBC connector, whose driver says where the folder is
+    readerOnly( "mongodb", d -> d.withArray( "capabilities" ).add( "files" ) );
     refused( "postgresql", d -> d.with( "jdbc" ).put( "driverClass", "Driver" ) );
     refused( "postgresql", d -> d.with( "jdbc" ).put( "driverClass", "org.postgresql.Driver; rm" ) );
   }

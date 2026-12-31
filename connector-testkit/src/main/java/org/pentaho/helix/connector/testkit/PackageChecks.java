@@ -137,6 +137,11 @@ final class PackageChecks {
       own = connector.source().orElseThrow().getClass();
     }
     assertSame( loader, own.getClassLoader(), own.getName() + " doesn't come from the connector's own jars" );
+    if ( descriptor.can( ConnectorDescriptor.Capability.FILES ) ) {
+      // CWBA-1370: the server asks the driver where a connection's files folder is
+      assertTrue( org.pentaho.helix.connector.spi.FilesFolder.class.isAssignableFrom( own ), "the connector lists the "
+        + "files capability, but " + own.getName() + " doesn't implement FilesFolder" );
+    }
     try {
       Class<?> hosts = Class.forName( own.getName(), false, hostLoader );
       assertNotSame( hosts, own, "the connector uses the server's copy of " + own.getName() );
