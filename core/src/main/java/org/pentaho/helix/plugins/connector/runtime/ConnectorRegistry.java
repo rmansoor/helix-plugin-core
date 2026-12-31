@@ -139,6 +139,17 @@ public final class ConnectorRegistry implements AutoCloseable {
       return shim.filesFolder( settings );
     }
 
+    /**
+     * CWBA-1371: the data folder its connections use now, when the connector lists the {@code data-folder} capability
+     * and its driver says; empty otherwise.
+     */
+    public Optional<org.pentaho.helix.connector.spi.DataFolder.InUse> dataFolder() throws SQLException {
+      if ( shim == null || !descriptor.can( ConnectorDescriptor.Capability.DATA_FOLDER ) ) {
+        return Optional.empty();
+      }
+      return shim.dataFolder();
+    }
+
     private volatile org.pentaho.helix.connector.spi.SourceConnector source;
 
     /**

@@ -137,6 +137,18 @@ public final class DriverShim implements Driver {
     return folder == null ? Optional.empty() : folder;
   }
 
+  /**
+   * CWBA-1371: the data folder in use, from a driver that is a {@link org.pentaho.helix.connector.spi.DataFolder};
+   * empty when the driver isn't one.
+   */
+  public Optional<org.pentaho.helix.connector.spi.DataFolder.InUse> dataFolder() throws SQLException {
+    Driver d = real();
+    if ( !( d instanceof org.pentaho.helix.connector.spi.DataFolder f ) ) {
+      return Optional.empty();
+    }
+    return Optional.ofNullable( withLoader( f::dataFolder ) );
+  }
+
   @Override
   public Connection connect( String url, Properties info ) throws SQLException {
     if ( !handles( url ) ) {

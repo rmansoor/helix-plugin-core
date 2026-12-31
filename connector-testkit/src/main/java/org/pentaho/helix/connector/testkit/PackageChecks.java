@@ -142,6 +142,11 @@ final class PackageChecks {
       assertTrue( org.pentaho.helix.connector.spi.FilesFolder.class.isAssignableFrom( own ), "the connector lists the "
         + "files capability, but " + own.getName() + " doesn't implement FilesFolder" );
     }
+    if ( descriptor.can( ConnectorDescriptor.Capability.DATA_FOLDER ) ) {
+      // CWBA-1371: Administration asks the driver which folder is in use
+      assertTrue( org.pentaho.helix.connector.spi.DataFolder.class.isAssignableFrom( own ), "the connector lists the "
+        + "data-folder capability, but " + own.getName() + " doesn't implement DataFolder" );
+    }
     try {
       Class<?> hosts = Class.forName( own.getName(), false, hostLoader );
       assertNotSame( hosts, own, "the connector uses the server's copy of " + own.getName() );

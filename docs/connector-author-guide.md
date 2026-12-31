@@ -138,6 +138,12 @@ the points that matter most when you write one:
   name none. Helix then lets people who may change the connection upload, replace, list and delete files there; the
   server does the file work and never leaves the folder. The package checks fail a connector that lists `files`
   without implementing it.
+- List `data-folder` (a JDBC connector only) when the connector keeps its connections' files under one folder on the
+  server, such as DuckDB and SQLite. The driver implements `DataFolder`: it says which folder a new connection uses
+  and where that comes from. Look in this order, the first one set wins: your system property, your environment
+  variable, `DataFolders.chosen(id)` (the folder an administrator chose in Administration, read on every connect so a
+  change needs no restart), your default. Outside a Helix server nothing is chosen. Only the server calls
+  `DataFolders.use`; a connector that tries gets a `SecurityException`.
 
 ## 5. Secrets and messages
 
