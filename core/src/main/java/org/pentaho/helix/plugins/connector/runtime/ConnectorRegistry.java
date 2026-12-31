@@ -128,6 +128,17 @@ public final class ConnectorRegistry implements AutoCloseable {
       return Optional.ofNullable( shim );
     }
 
+    /**
+     * CWBA-1370: the files folder of a connection with these settings, when the connector lists the {@code files}
+     * capability and its driver says where it is; empty otherwise (no upload for that connection).
+     */
+    public Optional<java.nio.file.Path> filesFolder( java.util.Map<String, String> settings ) throws SQLException {
+      if ( shim == null || !descriptor.can( ConnectorDescriptor.Capability.FILES ) ) {
+        return Optional.empty();
+      }
+      return shim.filesFolder( settings );
+    }
+
     private volatile org.pentaho.helix.connector.spi.SourceConnector source;
 
     /**

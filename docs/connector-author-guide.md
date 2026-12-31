@@ -132,6 +132,12 @@ the points that matter most when you write one:
   insert in one transaction, or loading a new table and swapping it in). Helix offers REPLACE only to connectors that
   list both. A connector that can only truncate and then load should list `replace` without `transactions`, and
   Helix will append instead.
+- List `files` (a JDBC connector only) when a connection reads and writes files in a folder on the server, such as
+  DuckDB's files folder. The driver class implements `FilesFolder`: given a connection's settings, it returns the
+  folder, checked by the connector's own rules (inside its folder, no link leading outside), or empty when the settings
+  name none. Helix then lets people who may change the connection upload, replace, list and delete files there; the
+  server does the file work and never leaves the folder. The package checks fail a connector that lists `files`
+  without implementing it.
 
 ## 5. Secrets and messages
 
