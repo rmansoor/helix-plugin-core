@@ -237,6 +237,9 @@ public final class ConnectorReader {
     if ( capabilities.contains( Capability.FILES ) && kind != Kind.JDBC ) {
       c.fail( "capabilities has files, which only a jdbc connector can have (its driver says where the folder is)" );
     }
+    if ( capabilities.contains( Capability.DATA_FOLDER ) && kind != Kind.JDBC ) {
+      c.fail( "capabilities has data-folder, which only a jdbc connector can have (its driver says which folder)" );
+    }
 
     Limits limits = Limits.NONE;
     JsonNode l = c.object( root, "limits" );

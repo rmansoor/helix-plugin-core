@@ -77,6 +77,21 @@ class DriverShimFilesFolderTest {
     assertThrows( SQLException.class, () -> shim.filesFolder( Map.of( "files", "../out" ) ) );
   }
 
+  private static final class WithDataFolder extends Base implements org.pentaho.helix.connector.spi.DataFolder {
+    public InUse dataFolder() {
+      return new InUse( Path.of( "/data/duck" ), Source.ADMINISTRATION, "x.root", "X_ROOT" );
+    }
+  }
+
+  @Test
+  void aDataFolderDriverSaysWhichFolderIsInUse() throws Exception {
+    DriverShim shim = new DriverShim( "x", List.of( "jdbc:x:" ), getClass().getClassLoader(), WithDataFolder::new );
+    assertEquals( Optional.of( new org.pentaho.helix.connector.spi.DataFolder.InUse( Path.of( "/data/duck" ),
+      org.pentaho.helix.connector.spi.DataFolder.Source.ADMINISTRATION, "x.root", "X_ROOT" ) ), shim.dataFolder() );
+    assertEquals( Optional.empty(), new DriverShim( "x", List.of( "jdbc:x:" ), getClass().getClassLoader(),
+      () -> new Base() { } ).dataFolder() );
+  }
+
   @Test
   void anyOtherDriverHasNoFilesFolder() throws Exception {
     DriverShim shim = new DriverShim( "x", List.of( "jdbc:x:" ), getClass().getClassLoader(), () -> new Base() { } );

@@ -49,7 +49,9 @@ public record ConnectorDescriptor(
   public enum Capability {
     READ, WRITE, REPLACE, UPSERT, BULK_LOAD, PUSHDOWN, BROWSE, SQL, TEST, TRANSACTIONS,
     /** CWBA-1370: a JDBC connector whose driver is a {@link org.pentaho.helix.connector.spi.FilesFolder}. */
-    FILES;
+    FILES,
+    /** CWBA-1371: a JDBC connector whose driver is a {@link org.pentaho.helix.connector.spi.DataFolder}. */
+    DATA_FOLDER;
 
     public String json() {
       return name().toLowerCase( java.util.Locale.ROOT ).replace( '_', '-' );
