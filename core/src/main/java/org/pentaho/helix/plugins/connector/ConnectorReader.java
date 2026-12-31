@@ -104,7 +104,7 @@ public final class ConnectorReader {
       throw new PackageRefusedException( Reason.BAD_MANIFEST, label + " must hold a JSON object" );
     }
     c.only( root, "", "descriptorVersion", "id", "name", "description", "category", "kind", "jdbc", "native", "driver",
-      "properties", "auth", "capabilities", "limits" );
+      "properties", "auth", "capabilities", "limits", "workersDefault" );
     JsonNode dv = root.get( "descriptorVersion" );
     int descriptorVersion = dv != null && dv.isInt() ? dv.intValue() : -1;
     if ( descriptorVersion != 1 ) {
@@ -243,11 +243,14 @@ public final class ConnectorReader {
         integer( c, l, "fetchSize", 1_000_000 ), integer( c, l, "maxPoolSize", 1000 ) );
     }
 
+    // CWBA-1369: false for a connector whose connections name something only this server reaches (a database file)
+    boolean workersDefault = !root.has( "workersDefault" ) || bool( c, root, "workersDefault", "connector" );
+
     if ( !c.problems.isEmpty() ) {
       throw new PackageRefusedException( c.problems );
     }
     return new ConnectorDescriptor( descriptorVersion, id, name, description, category, kind, jdbc, nativeImpl, driver,
-      properties, auth, List.copyOf( capabilities ), limits );
+      properties, auth, List.copyOf( capabilities ), limits, workersDefault );
   }
 
   private static Property property( JsonCheck c, JsonNode n, Set<String> names ) {

@@ -177,6 +177,10 @@
         "fetchSize": { "type": "integer", "minimum": 1, "maximum": 1000000 },
         "maxPoolSize": { "type": "integer", "minimum": 1, "maximum": 1000 }
       }
+    },
+    "workersDefault": {
+      "description": "Whether a new connection of this connector starts as usable by workers (Tray and Carte workers, the pipeline designer). Leave it out (true) unless a connection names something only this server reaches, such as a database file in the server's own folder: then false. An administrator can still turn it on per connection; existing connections keep their setting.",
+      "type": "boolean"
     }
   },
   "allOf": [
