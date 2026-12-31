@@ -51,7 +51,9 @@ jobs:
           RELEASE_VERSION: ${{ inputs.version }}
         run: |
           [ -z "$RELEASE_VERSION" ] || scripts/version.sh set "$RELEASE_VERSION" >/dev/null
-          echo "version=$(scripts/version.sh check)" >> "$GITHUB_OUTPUT"
+          # (an assignment, so a failing check fails the step; inside echo "$(...)" its exit code was lost)
+          version=$(scripts/version.sh check)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # The repository is public: no key material may be committed. Test keys are made by the tests at run time.
       - name: No key material in the repository
