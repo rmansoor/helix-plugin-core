@@ -91,6 +91,23 @@ public final class MirrorClient implements CatalogSource {
     return URI.create( mirror + "/" + path );
   }
 
+  /** What a failed connection means, in words: the exception's own message only when there is no better one. */
+  static String why( IOException e ) {
+    if ( e instanceof java.net.http.HttpConnectTimeoutException || e instanceof java.net.http.HttpTimeoutException ) {
+      return "it didn't answer in time";
+    }
+    if ( e instanceof java.net.ConnectException ) {
+      return "nothing answers at that address";
+    }
+    if ( e instanceof java.net.UnknownHostException ) {
+      return "its host name isn't known";
+    }
+    if ( e instanceof javax.net.ssl.SSLException ) {
+      return "its certificate or TLS connection was refused (" + e.getMessage() + ")";
+    }
+    return e.getMessage() == null || e.getMessage().isBlank() ? e.getClass().getSimpleName() : e.getMessage();
+  }
+
   /** One file of the mirror, at most {@code max} bytes. */
   private byte[] get( String path, int max ) throws IOException {
     URI u = resolve( path );
@@ -101,6 +118,9 @@ public final class MirrorClient implements CatalogSource {
     } catch ( InterruptedException e ) {
       Thread.currentThread().interrupt();
       throw new IOException( "interrupted", e );
+    } catch ( IOException e ) {
+      // CWBA-1432: a failed connection often has no message at all; say which mirror, and what happened, in words
+      throw new IOException( "The catalog mirror " + mirror + " can't be reached: " + why( e ), e );
     }
     try ( InputStream in = r.body() ) {
       if ( r.statusCode() != 200 ) {

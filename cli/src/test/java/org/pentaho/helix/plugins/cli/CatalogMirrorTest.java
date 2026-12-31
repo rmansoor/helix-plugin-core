@@ -300,6 +300,35 @@ class CatalogMirrorTest {
     assertNull( j.path( "steps" ).get( 0 ).get( "package" ).textValue() );
   }
 
+  /** CWBA-1432: a mirror nothing answers at is named, with what happened in words, never a bare exception name. */
+  @Test
+  void aMirrorNothingAnswersAtIsNamedWithTheReason() throws Exception {
+    int port;
+    try ( java.net.ServerSocket free = new java.net.ServerSocket( 0, 1, java.net.InetAddress.getLoopbackAddress() ) ) {
+      port = free.getLocalPort();
+    }
+    String down = "http://127.0.0.1:" + port + "/helix-mirror";
+    Files.writeString( site.resolve( Layout.ROOT ).resolve( PluginSettings.SETTINGS ),
+      CatalogFiles.MIRROR_SETTING + "=" + down + "\n" );
+
+    JsonNode j = run( site, "available" );
+    assertEquals( Main.ERROR, j.path( "exitCode" ).asInt(), stdout );
+    assertEquals( "The catalog mirror " + down + " can't be reached: nothing answers at that address",
+      j.path( "error" ).asText(), stdout );
+  }
+
+  /** CWBA-1432: a mirror address the server won't use says what an address must be. */
+  @Test
+  void aMirrorAddressThatIsntAllowedSaysWhatItMustBe() throws Exception {
+    Files.writeString( site.resolve( Layout.ROOT ).resolve( PluginSettings.SETTINGS ),
+      CatalogFiles.MIRROR_SETTING + "=http://mirror.example.internal/helix-mirror\n" );
+
+    JsonNode j = run( site, "available" );
+    assertEquals( Main.ERROR, j.path( "exitCode" ).asInt(), stdout );
+    assertTrue( j.path( "error" ).asText().contains( "catalog-mirror: The mirror address must be https://host[/path] (http"
+      + " only to this computer): http://mirror.example.internal/helix-mirror" ), stdout );
+  }
+
   /** A mirror can't hide a withdrawal by serving an older copy once a newer one was read. */
   @Test
   void anOlderCatalogThanOneAlreadyReadIsRefused() throws Exception {
