@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: 2026 CrossWalk Data
-# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
+# SPDX-License-Identifier: Apache-2.0
 name: bump-label
 
 # Every pull request carries exactly one label: bump:major, bump:minor, bump:patch or bump:none (documentation only).
