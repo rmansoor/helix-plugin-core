@@ -26,7 +26,7 @@ scripts/version.sh next minor         # 0.2.0-SNAPSHOT
 |---|---|---|
 | Pull request | each push to a pull request | the build as a workflow artifact, kept 14 days |
 | Snapshot | each push to `main` | the rolling **`snapshot`** pre-release: `helix-plugin-core-X.Y.Z-SNAPSHOT.jar` and its `.sha256`, replaced on every push |
-| Release | run by hand (below) | tag `vX.Y.Z` and a GitHub release with `helix-plugin-core-X.Y.Z.jar`, its `.sha256` and generated notes |
+| Release | run by hand (below) | tag `vX.Y.Z` and a GitHub release with `helix-plugin-core-X.Y.Z.jar`, `helix-plugins-X.Y.Z.zip` (the command line), their `.sha256` files and generated notes |
 
 Every build attaches a short `build-info.md`: the commit and the Java version.
 
