@@ -43,5 +43,18 @@ Every build attaches a short `build-info.md`: the commit and the Java version.
    during the run, the push is refused and nothing is published: run it again.
 
 A pre-release (`X.Y.Z-rc.N`) is published as a GitHub pre-release, and `main` stays on `X.Y.Z-SNAPSHOT`.
-The bump commits are pushed with the workflow token, so they don't start a new snapshot build; the next push does.
+After the push, the last step of the release job (`scripts/ensure-build.sh`, CWBA-1451) makes sure the
+`helix-plugin-core` workflow has run on the commit `main` ended on (the `Next development version` commit), waits for it and
+shows the result in the job summary:
+
+- The bump commits are pushed over SSH with the release deploy key, and GitHub starts the workflow for a push made that
+  way, so that run normally exists already (it also publishes the rolling `snapshot`). The step only looks for it.
+- If no run appears within 90 seconds (a push made with `GITHUB_TOKEN` starts none), the step starts one with
+  `workflow_dispatch`, trying 3 times with a wait between.
+- A red build, or no build that could be started, fails the step. The tag and the release exist by then: the summary says
+  so. Don't run the release again; fix what the build shows, or start the build by hand
+  (`gh workflow run helix-plugin-core.yml --ref main`).
+- Only the last commit is built. The `Release X.Y.Z` commit is the version the release job has just built and tested
+  (step 2 above), and the next commit changes only `VERSION` and the poms. The workflow never starts a release, so the
+  run cannot start another one.
 

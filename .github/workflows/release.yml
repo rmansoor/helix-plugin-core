@@ -8,6 +8,11 @@ name: release
 #   3. commits "Release X.Y.Z", tags it vX.Y.Z, commits the next X.Y.Z-SNAPSHOT, and pushes both commits and the
 #      tag in one atomic push (so nothing is published if main moved meanwhile: run it again)
 #   4. publishes the GitHub release vX.Y.Z with helix-plugin-core-X.Y.Z.jar, the checksums and generated notes
+#   5. makes sure the helix-plugin-core workflow has run on the commit main ended on, and shows the result in the job
+#      summary (scripts/ensure-build.sh, CWBA-1451): the SSH push of step 3 starts that run itself; if none appears,
+#      the script starts one with workflow_dispatch, 3 tries. The release commit itself is not built again: this
+#      workflow built and tested that exact version (step 2) before committing it, and the next-snapshot commit
+#      only changes the version files.
 # A pre-release (1.2.0-rc.1) is published as a pre-release, and main goes on with 1.2.0-SNAPSHOT.
 
 on:
@@ -74,6 +79,9 @@ jobs:
   publish:
     needs: [prepare, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write  # the fallback dispatch of helix-plugin-core.yml in the last step (CWBA-1451)
     steps:
       # The push below goes over SSH with the release deploy key: the "bump label" ruleset on the default
       # branch lets deploy keys bypass it, but not GITHUB_TOKEN. gh calls still use GITHUB_TOKEN.
@@ -115,3 +123,12 @@ jobs:
           [ "$PRERELEASE" = true ] && flags=(--prerelease --latest=false)
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" ${notes[@]+"${notes[@]}"} \
             --title "helix-plugin-core $VERSION" --notes-file build-info.md *.jar *.zip *.sha256
+      # CWBA-1451: the push above was made with the deploy key, so GitHub starts the workflow for the new head of main
+      # by itself. This step looks for that run, starts one only if none appears, and waits for its result. The tag and
+      # the release exist by now: a red or missing build fails this step, and the summary says not to run the release
+      # again. helix-plugin-core.yml does not start a release, so this cannot loop.
+      - name: Build on the next snapshot commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: scripts/ensure-build.sh "$GITHUB_REF_NAME" "$(git rev-parse HEAD)" "$VERSION"
