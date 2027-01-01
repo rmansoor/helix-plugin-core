@@ -91,7 +91,7 @@ jobs:
           NEXT: ${{ needs.prepare.outputs.next }}
         run: |
           git config user.name 'github-actions[bot]'
-          git config user.email '41898231+github-actions[bot]@users.noreply.github.com'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           scripts/version.sh set "$VERSION" >/dev/null
           git commit -qam "Release $VERSION"
           git tag -a "v$VERSION" -m "helix-plugin-core $VERSION"
@@ -114,4 +114,4 @@ jobs:
           flags=(--latest)
           [ "$PRERELEASE" = true ] && flags=(--prerelease --latest=false)
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" ${notes[@]+"${notes[@]}"} \
-            --title "helix-plugin-core $VERSION" --notes-file build-info.md *.jar *.sha256
+            --title "helix-plugin-core $VERSION" --notes-file build-info.md *.jar *.zip *.sha256
